@@ -1,0 +1,47 @@
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# OS and editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# Go
+/go/bin/
+*.test
+*.out
+*.prof
+
+# C (kmod)
+/kmod/build/
+*.o
+*.a
+*.so
+*.d
+
+# Node and Next.js
+node_modules/
+/web/.next/
+/web/out/
+/web/coverage/
+/web/next-env.d.ts
+/web/playwright-report/
+/web/test-results/
+*.tsbuildinfo
+npm-debug.log*
+
+# Misc
+*.log
+tmp/
+
+CLAUDE.md
+PLAN.md
+full-stack-engineer-assignment.pdf
+docs

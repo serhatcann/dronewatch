@@ -1,0 +1,12 @@
+# LF line endings for every text file, in the repo and in every working tree, including on
+# Windows. CRLF breaks shell scripts and Makefile recipes inside Linux containers.
+* text=auto eol=lf
+
+# Binary files: never touch line endings.
+*.bin   binary
+*.pdf   binary
+*.png   binary
+*.jpg   binary
+*.gif   binary
+*.ico   binary
+*.woff2 binary
