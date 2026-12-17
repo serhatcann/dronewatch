@@ -16,10 +16,11 @@ import (
 	"dronewatch/internal/contracts"
 	"dronewatch/internal/platform/clock"
 	"dronewatch/internal/server/ingest"
+	"dronewatch/internal/sim"
 )
 
-// The simulator's real agent, with the simulator's own environment and event source, must send
-// batches that pass the server's own decoder: the contract test between the two sides of §3.2.
+// The simulator's real agent, with the simulator's flight model, must send batches that pass the
+// server's own decoder: the contract test between the two sides of §3.2.
 func TestSimulatedDroneShipsBatchesTheServerAccepts(t *testing.T) {
 	var (
 		mu      sync.Mutex
@@ -41,13 +42,15 @@ func TestSimulatedDroneShipsBatchesTheServerAccepts(t *testing.T) {
 	defer srv.Close()
 
 	clk := clock.NewFake(now)
+	bootID := uuid.Must(uuid.NewV7()).String()
 	a := agent.New(agent.Config{
-		DroneID: "drn-0001", BootID: uuid.Must(uuid.NewV7()).String(), FirmwareVer: firmwareVer,
+		DroneID: "drn-0001", BootID: bootID, FirmwareVer: firmwareVer,
 		ReportInterval: reportInterval,
 		Shipper:        shipper.Config{URL: srv.URL, Client: srv.Client()},
-	}, kbridge.NewSyntheticSource(1, 5), constEnv{home: contracts.Location{Lat: 52.3, Lon: 4.8}}, clk, nil)
+	}, kbridge.NewSyntheticSource(1, 5), sim.NewDrone(42, 1, true), clk, nil)
 
-	a.Poll(clk.Now()) // starts the source's clock
+	a.Poll(clk.Now()) // starts the source's clock and samples frame 1
+	a.Flush(t.Context())
 	for range 3 {
 		now = clk.Advance(reportInterval)
 		a.Poll(now)
@@ -56,8 +59,8 @@ func TestSimulatedDroneShipsBatchesTheServerAccepts(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(batches) != 3 {
-		t.Fatalf("server got %d batches; want 3", len(batches))
+	if len(batches) != 4 {
+		t.Fatalf("server got %d batches; want 4", len(batches))
 	}
 	logSeqs := map[uint64]bool{}
 	var frameSeqs []uint64
@@ -72,7 +75,7 @@ func TestSimulatedDroneShipsBatchesTheServerAccepts(t *testing.T) {
 			logSeqs[l.Seq] = true
 		}
 	}
-	// The first Poll sampled frame 1, so four frames in all, each sent once, in order.
+	// One frame per poll, each flushed at once: four frames, each sent once, in order.
 	if fmt.Sprint(frameSeqs) != "[1 2 3 4]" {
 		t.Errorf("telemetry seqs sent = %v; want [1 2 3 4]", frameSeqs)
 	}

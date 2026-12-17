@@ -243,7 +243,8 @@ func TestTelemetryShipsNewestFirstThenBackfills(t *testing.T) {
 			break
 		}
 	}
-	want := [][2]uint64{{301, 400}, {201, 300}, {101, 200}}
+	// The newest frame alone, then the backlog, the newest 100 at a time.
+	want := [][2]uint64{{400, 400}, {300, 399}, {200, 299}, {101, 199}}
 	if fmt.Sprint(spans) != fmt.Sprint(want) {
 		t.Errorf("batches carried seq %v; want %v", spans, want)
 	}
@@ -396,5 +397,37 @@ func TestRunStopsWhenContextEnds(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Run didn't return after its context ended")
+	}
+}
+
+// After an outage the newest frame goes first, alone, and the backlog follows: the server gets
+// frames out of order even when the whole backlog would fit in one batch.
+func TestBacklogShipsNewestFrameFirst(t *testing.T) {
+	a := newTestAgent(Config{}, &scriptedSource{}, clock.NewFake(t0), nil)
+	var sent []uint64
+	ship := func() {
+		for {
+			b, more := a.assemble(t0)
+			if b == nil {
+				return
+			}
+			for _, f := range b.Telemetry {
+				sent = append(sent, f.Seq)
+			}
+			if !more {
+				return
+			}
+		}
+	}
+	a.Poll(t0)
+	ship() // steady state: one frame at a time
+	for i := 1; i <= 5; i++ {
+		a.Poll(t0.Add(time.Duration(i) * 2 * time.Second)) // an outage: frames 2..6 pile up
+	}
+	ship()
+	a.Poll(t0.Add(12 * time.Second))
+	ship()
+	if fmt.Sprint(sent) != "[1 6 2 3 4 5 7]" {
+		t.Errorf("frames sent in order %v; want [1 6 2 3 4 5 7]", sent)
 	}
 }

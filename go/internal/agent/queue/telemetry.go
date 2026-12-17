@@ -45,6 +45,17 @@ func (b *TelemetryBuffer) TakeNewest(max int) []contracts.TelemetryFrame {
 	return out
 }
 
+// Peek returns the seq of the newest frame and how many frames are held; 0, 0 when empty.
+func (b *TelemetryBuffer) Peek() (newestSeq uint64, n int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	f, ok := b.frames.back()
+	if !ok {
+		return 0, 0
+	}
+	return f.Seq, b.frames.len()
+}
+
 func (b *TelemetryBuffer) Len() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()

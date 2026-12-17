@@ -42,3 +42,11 @@ func (r *ring[T]) popBack() (v T, ok bool) {
 	r.n--
 	return v, true
 }
+
+// back returns the newest element without removing it.
+func (r *ring[T]) back() (v T, ok bool) {
+	if r.n == 0 {
+		return v, false
+	}
+	return r.buf[(r.head+r.n-1)%len(r.buf)], true
+}

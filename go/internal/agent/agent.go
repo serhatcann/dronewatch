@@ -80,6 +80,7 @@ type Agent struct {
 	// Owned by the flushing goroutine.
 	lastDropReport time.Time
 	reported       dropCounts
+	newestSent     uint64 // seq of the newest frame put in a batch so far
 }
 
 // dropCounts is what the drop report compares against: cumulative counts at the last report.
@@ -200,15 +201,23 @@ func (a *Agent) Flush(ctx context.Context) {
 	}
 }
 
-// assemble builds the next batch: the newest telemetry frames (up to 100), then logs with the
+// assemble builds the next batch: telemetry frames newest first (see below), then logs with the
 // high lane first (up to 500), then the drop report if one is due. It returns nil when there is
 // nothing to send, and says whether anything is left over for another batch.
 //
-// Newest-first matters after an outage: the first batch carries the latest state, so the server
-// recovers at once, and the older frames follow in later batches as history (§3.6 treats them
-// as stale).
+// Newest first matters after an outage. When frames have piled up, the newest one goes first,
+// alone, so the server's state catches up at once. The older ones follow as backfill, the
+// newest 100 of them per batch, and the server stores them as history (§3.6 treats them as
+// stale). So the server receives frames out of order whenever an outage leaves a backlog.
 func (a *Agent) assemble(now time.Time) (b *contracts.IngestBatch, more bool) {
-	frames := a.tel.TakeNewest(contracts.MaxFramesPerBatch)
+	n := contracts.MaxFramesPerBatch
+	if newest, held := a.tel.Peek(); held > 1 && newest > a.newestSent {
+		n = 1
+	}
+	frames := a.tel.TakeNewest(n)
+	if len(frames) > 0 {
+		a.newestSent = max(a.newestSent, frames[len(frames)-1].Seq)
+	}
 	logs := a.q.Drain(maxLogsPerBatch)
 
 	// The drop report goes straight into the batch, not through the queue. Queued, it would be
@@ -256,7 +265,8 @@ func (a *Agent) dropReport(now time.Time) (contracts.LogRecord, bool) {
 	return a.enr.Agent(now, level, msg), true
 }
 
-// Stats is a snapshot of the agent's counters, for tests and for the simulator's /sim/stats.
+// Stats is a snapshot of the agent's counters, for tests. The same drop counts also reach the
+// server, as the drop report.
 type Stats struct {
 	Queue            queue.Stats
 	HighQueued       int
