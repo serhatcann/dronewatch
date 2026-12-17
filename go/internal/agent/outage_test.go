@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -35,9 +34,8 @@ type fakeIngest struct {
 	pick func() fault // chooses a fault per request
 
 	mu        sync.Mutex
-	logs      map[string]contracts.LogRecord   // key → record: the "database"
-	frames    map[string]bool                  // telemetry keys
-	bodies    map[string]map[[32]byte]struct{} // batch_id → distinct request bodies seen
+	logs      map[string]contracts.LogRecord // key → record: the "database"
+	frames    map[string]bool                // telemetry keys
 	requests  int
 	lost      int // responses thrown away after processing
 	duplicate int // log records that arrived again after being stored
@@ -45,10 +43,7 @@ type fakeIngest struct {
 
 func newFakeIngest(t *testing.T, pick func() fault) *fakeIngest {
 	t.Helper()
-	f := &fakeIngest{
-		pick: pick, logs: map[string]contracts.LogRecord{}, frames: map[string]bool{},
-		bodies: map[string]map[[32]byte]struct{}{},
-	}
+	f := &fakeIngest{pick: pick, logs: map[string]contracts.LogRecord{}, frames: map[string]bool{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.handle))
 	t.Cleanup(f.Close)
 	return f
@@ -73,19 +68,12 @@ func (f *fakeIngest) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var raw teeBuffer
-	r.Body = io.NopCloser(io.TeeReader(r.Body, &raw))
 	b, rerr := ingest.Decode(w, r, time.Now()) // the server's real decoder and validator
 	if rerr != nil {
 		http.Error(w, rerr.Msg, rerr.Status)
 		return
 	}
 	f.count(func() {
-		sum := sha256.Sum256(raw.b)
-		if f.bodies[b.BatchID] == nil {
-			f.bodies[b.BatchID] = map[[32]byte]struct{}{}
-		}
-		f.bodies[b.BatchID][sum] = struct{}{}
 		for _, l := range b.Logs {
 			k := fmt.Sprintf("%s/%s/%d", l.DroneID, l.BootID, l.Seq)
 			if _, dup := f.logs[k]; dup {
@@ -130,10 +118,6 @@ func (f *fakeIngest) highKernelSeqs() map[uint32]int {
 	}
 	return out
 }
-
-type teeBuffer struct{ b []byte }
-
-func (t *teeBuffer) Write(p []byte) (int, error) { t.b = append(t.b, p...); return len(p), nil }
 
 // scenario feeds an agent 100 chunks of 20 kernel events (one ERROR or CRITICAL and 19 DEBUG or
 // INFO each), so 100 high-priority events and 1,900 low ones in all.
@@ -237,8 +221,8 @@ func TestOutageLosesNoErrorOrCritical(t *testing.T) {
 }
 
 // Timeouts, 503s and lost responses at random, for a while: every ERROR and CRITICAL still
-// arrives exactly once, and every retry carried the very same bytes.
-func TestFlakyServerLosesNothingAndRetriesAreIdentical(t *testing.T) {
+// arrives exactly once. (That a retry resends the very same bytes is the shipper's own test.)
+func TestFlakyServerLosesNothing(t *testing.T) {
 	rng := rand.New(rand.NewPCG(7, 7))
 	var rmu sync.Mutex
 	var flaky = true
@@ -277,14 +261,9 @@ func TestFlakyServerLosesNothingAndRetriesAreIdentical(t *testing.T) {
 	}
 	srv.mu.Lock()
 	defer srv.mu.Unlock()
-	for id, set := range srv.bodies {
-		if len(set) != 1 {
-			t.Errorf("batch %s was sent with %d different bodies; a retry must resend identical bytes", id, len(set))
-		}
-	}
 	if srv.lost > 0 && srv.duplicate == 0 {
 		t.Errorf("%d responses were lost but the server saw no repeated record: retries aren't resending", srv.lost)
 	}
-	t.Logf("%d requests for %d batches; %d responses lost; %d records re-sent and deduplicated",
-		srv.requests, len(srv.bodies), srv.lost, srv.duplicate)
+	t.Logf("%d requests; %d responses lost; %d records re-sent and deduplicated",
+		srv.requests, srv.lost, srv.duplicate)
 }

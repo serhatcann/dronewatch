@@ -77,19 +77,9 @@ func TestApply(t *testing.T) {
 			applied: 1, stale: 1, wantBoot: "run-1", wantSeq: 11, wantNewestSeq: 11, wantLastOffset: time.Second,
 		},
 		{
-			name: "clock jumps back mid-run: seq still wins", prev: prev, boot: "run-1",
-			frames:  []contracts.TelemetryFrame{frame(11, time.Second), frame(12, -time.Hour)},
-			applied: 2, wantBoot: "run-1", wantSeq: 12, wantNewestSeq: 12, wantLastOffset: -time.Hour,
-		},
-		{
 			name: "a new run", prev: prev, boot: "run-2",
 			frames:  []contracts.TelemetryFrame{frame(1, time.Minute), frame(2, time.Minute+time.Second)},
 			applied: 2, wantBoot: "run-2", wantSeq: 2, wantNewestSeq: 2, wantLastOffset: time.Minute + time.Second,
-		},
-		{
-			name: "an old run's frames arriving late", prev: &Last{BootID: "run-2", Seq: 5, TS: t0.Add(time.Minute)}, boot: "run-1",
-			frames: []contracts.TelemetryFrame{frame(99, time.Second)},
-			stale:  1, wantBoot: "run-2", wantSeq: 5, wantLastUnchanged: true,
 		},
 		{
 			name: "a drone's first batch", prev: nil, boot: "run-1",

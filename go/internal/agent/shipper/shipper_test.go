@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"dronewatch/internal/contracts"
-	"dronewatch/internal/server/ingest"
 )
 
 func testBatch() *contracts.IngestBatch {
@@ -135,13 +134,6 @@ func TestEncodeRoundTrip(t *testing.T) {
 	}
 	if !reflect.DeepEqual(&got, want) {
 		t.Errorf("round trip changed the batch:\n got %+v\nwant %+v", got, *want)
-	}
-
-	// And the server's own decoder accepts it, as a gzip request.
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/ingest", bytes.NewReader(body))
-	r.Header.Set("Content-Encoding", "gzip")
-	if _, rerr := ingest.Decode(httptest.NewRecorder(), r, want.SentAt); rerr != nil {
-		t.Fatalf("server rejected the encoded batch: %v", rerr)
 	}
 }
 

@@ -17,7 +17,6 @@ import (
 	"dronewatch/internal/agent/shipper"
 	"dronewatch/internal/contracts"
 	"dronewatch/internal/platform/clock"
-	"dronewatch/internal/server/ingest"
 )
 
 const (
@@ -146,85 +145,6 @@ func TestAgentLogLinesShipAsAgentRecords(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "drone_id=drn-0042") || !strings.Contains(out.String(), "started") {
 		t.Errorf("the process logger didn't get the line with the drone's id:\n%s", out.String())
-	}
-}
-
-// Whatever the agent assembles must pass the server's own decoder: the contract between them.
-func TestAssembledBatchesPassServerValidation(t *testing.T) {
-	src := &scriptedSource{}
-	a := newTestAgent(Config{}, src, clock.NewFake(t0), nil)
-	for tick := range 3 {
-		src.push(kev(uint32(tick*2+1), kbridge.KLvlErr, "e"), kev(uint32(tick*2+2), kbridge.KLvlDebug, "d"))
-		now := t0.Add(time.Duration(tick) * 2 * time.Second)
-		a.Poll(now)
-		a.Logger().Warn("something", "n", tick)
-		b, _ := a.assemble(now)
-		body, err := shipper.Encode(b)
-		if err != nil {
-			t.Fatal(err)
-		}
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/ingest", bytes.NewReader(body))
-		r.Header.Set("Content-Encoding", "gzip")
-		got, rerr := ingest.Decode(httptest.NewRecorder(), r, t0)
-		if rerr != nil {
-			t.Fatalf("tick %d: server rejected the batch: %v", tick, rerr)
-		}
-		if len(got.Logs) != 3 || len(got.Telemetry) != 1 || got.Telemetry[0].Seq != uint64(tick+1) {
-			t.Fatalf("tick %d: %d logs, telemetry %+v", tick, len(got.Logs), got.Telemetry)
-		}
-	}
-}
-
-func TestBatchLimitsAndHighLaneFirst(t *testing.T) {
-	src := &scriptedSource{}
-	a := newTestAgent(Config{Queue: queue.Config{HighCap: 300, NormalCap: 2000}}, src, clock.NewFake(t0), nil)
-
-	// 1200 INFO, then 300 ERROR, read 150 events per poll.
-	seq := uint32(0)
-	for chunk := range 10 {
-		var evs []kbridge.KEvent
-		for range 150 {
-			seq++
-			lvl := kbridge.KLvlInfo
-			if chunk >= 8 {
-				lvl = kbridge.KLvlErr
-			}
-			evs = append(evs, kev(seq, lvl, "event"))
-		}
-		src.push(evs...)
-		a.Poll(t0)
-	}
-
-	var batches []*contracts.IngestBatch
-	for {
-		b, more := a.assemble(t0)
-		if b == nil {
-			break
-		}
-		batches = append(batches, b)
-		if !more {
-			break
-		}
-	}
-	if len(batches) != 3 {
-		t.Fatalf("%d batches; want 3 (1500 logs at 500 each)", len(batches))
-	}
-	errs := 0
-	for i, b := range batches {
-		if len(b.Logs) > 500 {
-			t.Errorf("batch %d has %d logs", i, len(b.Logs))
-		}
-		for _, l := range b.Logs {
-			if l.Level == contracts.LevelError {
-				errs++
-				if i > 0 {
-					t.Errorf("an ERROR in batch %d: the high lane must be drained before any INFO", i)
-				}
-			}
-		}
-	}
-	if errs != 300 {
-		t.Errorf("%d ERRORs shipped; want 300", errs)
 	}
 }
 

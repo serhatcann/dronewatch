@@ -261,19 +261,16 @@ func TestHandlerShedsWithoutWaitingWhenEverySlotIsTaken(t *testing.T) {
 	}
 }
 
-func TestHandlerRejectsABadTimestampAndNULBeforeTheStore(t *testing.T) {
-	for name, mutate := range map[string]func(*contracts.IngestBatch){
-		"future ts": func(b *contracts.IngestBatch) { b.Telemetry[0].TS = now.Add(time.Hour) },
-		"NUL":       func(b *contracts.IngestBatch) { b.Logs[0].Message = "a\x00b" },
-	} {
-		b := validBatch()
-		mutate(&b)
-		h := NewHandler(fakeStore{err: errors.New("must not be called")}, &fakePublisher{}, clock.NewFake(now),
-			slog.New(slog.NewTextHandler(io.Discard, nil)), 1, time.Second)
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, request(gzipped(t, mustJSON(t, b)), true))
-		if w.Code != http.StatusBadRequest {
-			t.Errorf("%s: got %d; want 400", name, w.Code)
-		}
+// An invalid batch is answered 400 before the store is reached: the store here would answer 503.
+// Which batches are invalid is TestValidate's job.
+func TestHandlerRejectsAnInvalidBatchBeforeTheStore(t *testing.T) {
+	b := validBatch()
+	b.Telemetry[0].TS = now.Add(time.Hour)
+	h := NewHandler(fakeStore{err: errors.New("must not be called")}, &fakePublisher{}, clock.NewFake(now),
+		slog.New(slog.NewTextHandler(io.Discard, nil)), 1, time.Second)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, request(gzipped(t, mustJSON(t, b)), true))
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("got %d; want 400", w.Code)
 	}
 }

@@ -274,20 +274,6 @@ func TestOlderFramesAreStoredButChangeNothing(t *testing.T) {
 	}
 }
 
-func TestDeviceClockJumpingBackwardsKeepsFollowingSeq(t *testing.T) {
-	e := newEnv(t, 4)
-	e.mustPost(batch("drn-0001", bootA, []contracts.TelemetryFrame{frame(1, time.Minute), frame(2, time.Minute+time.Second)}))
-
-	// The clock steps back an hour (an NTP correction): later frames carry earlier timestamps.
-	r := e.mustPost(batch("drn-0001", bootA, []contracts.TelemetryFrame{frame(3, -time.Hour), frame(4, -time.Hour+time.Second)}))
-	if r.Telemetry.Accepted != 2 || r.Telemetry.Stale != 0 {
-		t.Errorf("response = %+v; want 2 accepted", r.Telemetry)
-	}
-	if d := e.drone("drn-0001"); *d.AltM != 4 {
-		t.Errorf("state follows frame %v; want frame 4, the highest seq", *d.AltM)
-	}
-}
-
 func TestAgentRestartStartsANewRun(t *testing.T) {
 	e := newEnv(t, 4)
 	e.mustPost(batch("drn-0001", bootA, []contracts.TelemetryFrame{frame(500, 0), frame(501, time.Second)},

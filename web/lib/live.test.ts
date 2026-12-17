@@ -49,6 +49,7 @@ describe("parseFrame", () => {
 });
 
 describe("mergeDrones", () => {
+  // This is also why a REST snapshot that lands after newer live updates can't roll them back.
   it("applies only newer versions", () => {
     const start = mergeDrones(new Map(), [drone("a", 2, 80)]);
     const next = mergeDrones(start, [drone("a", 1, 10), drone("a", 3, 70), drone("b", 1)]);
@@ -60,12 +61,6 @@ describe("mergeDrones", () => {
   it("returns the same map when nothing is newer, so React can skip the render", () => {
     const start = mergeDrones(new Map(), [drone("a", 5)]);
     expect(mergeDrones(start, [drone("a", 5), drone("a", 4)])).toBe(start);
-  });
-
-  it("doesn't let an older REST snapshot overwrite a newer live update", () => {
-    const live = mergeDrones(new Map(), [drone("a", 9, 50)]);
-    const afterSnapshot = mergeDrones(live, [drone("a", 7, 90)]);
-    expect(afterSnapshot.get("a")?.battery_pct).toBe(50);
   });
 });
 
