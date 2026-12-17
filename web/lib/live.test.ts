@@ -32,7 +32,7 @@ describe("parseFrame", () => {
       events: [
         { type: "log", data: { drone_id: "drn-0001", seq: 1 } },
         { type: "drone_state", data: drone("drn-0001", 3) },
-        { type: "telemetry", data: { seq: 1 } }, // not used yet: skipped
+        { type: "lagged", data: { dropped: 1 } }, // not handled yet: skipped
         { type: "log" }, // no data: skipped
         "garbage",
       ],

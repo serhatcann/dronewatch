@@ -132,8 +132,8 @@ func TestHandlerPublishesNewRecords(t *testing.T) {
 	for _, e := range p.events {
 		types = append(types, e.Type)
 	}
-	if len(types) != 3 || types[0] != contracts.EventLog || types[1] != contracts.EventTelemetry || types[2] != contracts.EventDroneState {
-		t.Errorf("published %v; want [log telemetry drone_state]", types)
+	if len(types) != 2 || types[0] != contracts.EventLog || types[1] != contracts.EventDroneState {
+		t.Errorf("published %v; want [log drone_state]", types)
 	}
 }
 

@@ -35,7 +35,7 @@ logs: ## Follow the logs of every service
 test: test-c test-go test-web ## Run every test suite in Docker
 
 test-c: ## C tests for kmod, with sanitizers
-	@$(call when,kmod/Dockerfile,2,$(DOCKER_TEST) kmod)
+	@$(call when,kmod/Dockerfile,4,$(DOCKER_TEST) kmod)
 
 test-go: ## Go tests with the race detector
 	@$(call when,go/Dockerfile,1,$(DOCKER_TEST) go)
@@ -50,6 +50,6 @@ load-test: ## Run 1,000+ simulated drones and record server metrics
 	@$(call when,scripts/load-test.sh,12,bash scripts/load-test.sh)
 
 lint: ## Linters for every component (C static analysis, golangci-lint, ESLint)
-	@$(call when,kmod/Dockerfile,2,$(DOCKER_LINT) kmod)
+	@$(call when,kmod/Dockerfile,4,$(DOCKER_LINT) kmod)
 	@$(call when,go/Dockerfile,1,$(DOCKER_LINT) go)
 	@$(call when,web/Dockerfile,1,$(DOCKER_LINT) web)

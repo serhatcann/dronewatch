@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// The §3.2 request example (without "stats", which arrives in Phase 3). Strict decoding fails
+// The §3.2 request example. Strict decoding fails
 // if a Go field name or tag has drifted from the contract.
 const ingestExample = `{
   "batch_id": "0193e0a4-7b1c-7cc2-9d1e-3f5a6b7c8d9e", "drone_id": "drn-0042", "boot_id": "0193e0a4-0000-7000-8000-000000000001", "sent_at": "2026-12-16T10:00:02.120Z",

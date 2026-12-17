@@ -5,7 +5,6 @@ CREATE TABLE alerts (
     id              UUID PRIMARY KEY DEFAULT uuidv7(),
     drone_id        TEXT NOT NULL REFERENCES drones (id),
     type            TEXT NOT NULL, -- LOW_BATTERY, HIGH_MOTOR_TEMP, WEAK_SIGNAL
-    severity        TEXT NOT NULL,
     status          TEXT NOT NULL CHECK (status IN ('ACTIVE', 'ACKNOWLEDGED', 'RESOLVED')),
     opened_at       TIMESTAMPTZ NOT NULL,
     last_breach_at  TIMESTAMPTZ NOT NULL,

@@ -49,15 +49,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, res.Response)
 }
 
-// Events lists one WebSocket event per new log line and frame, then the drone's state.
+// Events lists one WebSocket event per new log line, then the drone's state. The state carries
+// the latest telemetry values, so accepted frames are not published one by one (§3.4).
 func Events(res store.IngestResult) []contracts.Event {
-	events := make([]contracts.Event, 0, len(res.NewLogs)+len(res.NewFrames)+1)
+	events := make([]contracts.Event, 0, len(res.NewLogs)+1)
 	for _, l := range res.NewLogs {
 		events = append(events, contracts.Event{Type: contracts.EventLog, Data: l})
-	}
-	for _, f := range res.NewFrames {
-		events = append(events, contracts.Event{Type: contracts.EventTelemetry,
-			Data: contracts.TelemetryEvent{DroneID: res.Drone.ID, BootID: res.BootID, TelemetryFrame: f}})
 	}
 	return append(events, contracts.Event{Type: contracts.EventDroneState, Data: res.Drone})
 }

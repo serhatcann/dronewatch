@@ -9,13 +9,10 @@ CREATE TABLE commands (
     status          TEXT NOT NULL CHECK (status IN ('PENDING', 'DELIVERED', 'COMPLETED', 'FAILED', 'TIMED_OUT')),
     idempotency_key TEXT NOT NULL UNIQUE, -- from the Idempotency-Key header: a repeated POST returns the same command
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    last_sent_at    TIMESTAMPTZ,
-    attempts        INTEGER NOT NULL DEFAULT 0,
     delivered_at    TIMESTAMPTZ,
     completed_at    TIMESTAMPTZ,
     expires_at      TIMESTAMPTZ NOT NULL,
     error           TEXT,
-    late_result     JSONB, -- a result that arrived after the command was already terminal
     version         BIGINT NOT NULL DEFAULT 0,
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );

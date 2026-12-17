@@ -67,7 +67,7 @@ func readError(err error) *RequestError {
 }
 
 // Validate checks what storage depends on: the identity of every record, the batch limits, and
-// the enums the database constrains. Range and timestamp checks arrive in Phase 5.
+// the enums the database constrains. Range and timestamp checks arrive in Phase 3.
 func Validate(b *contracts.IngestBatch) *RequestError {
 	if b.DroneID == "" {
 		return badRequest("drone_id is required")

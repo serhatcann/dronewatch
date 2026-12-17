@@ -23,7 +23,7 @@ var samples = []sample{
 }
 
 // SyntheticSource generates kernel events for one device at a steady average rate, in pure Go.
-// It stands in for the C emulator until Phase 2. Not safe for concurrent use.
+// It stands in for the C emulator until Phase 4. Not safe for concurrent use.
 type SyntheticSource struct {
 	rng   *rand.Rand
 	rate  float64 // events per second
@@ -37,7 +37,7 @@ func NewSyntheticSource(seed uint64, rate float64) *SyntheticSource {
 }
 
 // Read writes the events due since the previous call into dst and returns how many. The first
-// call returns 0. Events beyond len(dst) are dropped, as a full kernel ring would drop them.
+// call returns 0. Events beyond len(dst) are dropped, as a full kernel socket buffer would drop them.
 func (s *SyntheticSource) Read(now time.Time, dst []KEvent) int {
 	if s.last.IsZero() || !now.After(s.last) {
 		if s.last.IsZero() {

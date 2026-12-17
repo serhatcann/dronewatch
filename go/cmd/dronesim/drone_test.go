@@ -1,53 +1,82 @@
 package main
 
 import (
-	"bytes"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"dronewatch/internal/agent"
 	"dronewatch/internal/agent/kbridge"
+	"dronewatch/internal/agent/shipper"
 	"dronewatch/internal/contracts"
+	"dronewatch/internal/platform/clock"
 	"dronewatch/internal/server/ingest"
 )
 
-// The simulator's batches must pass the server's own decoder: the contract test between the two
-// sides of §3.2.
-func TestBatchesPassServerValidation(t *testing.T) {
-	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
-	d := &drone{
-		id:     "drn-0001",
-		bootID: uuid.Must(uuid.NewV7()).String(),
-		home:   contracts.Location{Lat: 52.3, Lon: 4.8},
-		src:    kbridge.NewSyntheticSource(1, 5),
-	}
-	d.src.Read(now, d.events[:])
-
-	for tick := 1; tick <= 3; tick++ {
-		now = now.Add(2 * time.Second)
-		b := d.buildBatch(now)
-		body, err := encodeBatch(&b)
-		if err != nil {
-			t.Fatal(err)
-		}
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/ingest", bytes.NewReader(body))
-		r.Header.Set("Content-Encoding", "gzip")
-		got, rerr := ingest.Decode(httptest.NewRecorder(), r)
+// The simulator's real agent, with the simulator's own environment and event source, must send
+// batches that pass the server's own decoder: the contract test between the two sides of §3.2.
+func TestSimulatedDroneShipsBatchesTheServerAccepts(t *testing.T) {
+	var (
+		mu      sync.Mutex
+		batches []*contracts.IngestBatch
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, rerr := ingest.Decode(w, r)
 		if rerr != nil {
-			t.Fatalf("tick %d: server rejected the batch: %v", tick, rerr)
+			t.Errorf("server rejected the simulator's batch: %v", rerr)
+			http.Error(w, rerr.Msg, rerr.Status)
+			return
 		}
-		if len(got.Telemetry) != 1 || got.Telemetry[0].Seq != uint64(tick) {
-			t.Errorf("tick %d: telemetry %+v; want one frame with seq %d", tick, got.Telemetry, tick)
+		mu.Lock()
+		batches = append(batches, b)
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	clk := clock.NewFake(now)
+	a := agent.New(agent.Config{
+		DroneID: "drn-0001", BootID: uuid.Must(uuid.NewV7()).String(), FirmwareVer: firmwareVer,
+		ReportInterval: reportInterval,
+		Shipper:        shipper.Config{URL: srv.URL, Client: srv.Client()},
+	}, kbridge.NewSyntheticSource(1, 5), constEnv{home: contracts.Location{Lat: 52.3, Lon: 4.8}}, clk, nil)
+
+	a.Poll(clk.Now()) // starts the source's clock
+	for range 3 {
+		now = clk.Advance(reportInterval)
+		a.Poll(now)
+		a.Flush(t.Context())
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(batches) != 3 {
+		t.Fatalf("server got %d batches; want 3", len(batches))
+	}
+	logSeqs := map[uint64]bool{}
+	var frameSeqs []uint64
+	for _, b := range batches {
+		for _, f := range b.Telemetry {
+			frameSeqs = append(frameSeqs, f.Seq)
 		}
-		if len(got.Logs) != 10 { // 5 events/s for 2 s
-			t.Fatalf("tick %d: %d logs; want 10", tick, len(got.Logs))
+		for _, l := range b.Logs {
+			if logSeqs[l.Seq] {
+				t.Errorf("log seq %d sent twice: the idempotency key must be unique within a boot", l.Seq)
+			}
+			logSeqs[l.Seq] = true
 		}
-		// Log seqs continue across batches: the idempotency key never repeats within a boot.
-		if first := got.Logs[0].Seq; first != uint64((tick-1)*10+1) {
-			t.Errorf("tick %d: first log seq %d; want %d", tick, first, (tick-1)*10+1)
-		}
+	}
+	// The first Poll sampled frame 1, so four frames in all, each sent once, in order.
+	if fmt.Sprint(frameSeqs) != "[1 2 3 4]" {
+		t.Errorf("telemetry seqs sent = %v; want [1 2 3 4]", frameSeqs)
+	}
+	if len(logSeqs) == 0 {
+		t.Error("no logs were sent")
 	}
 }

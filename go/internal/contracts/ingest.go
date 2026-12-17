@@ -11,7 +11,6 @@ const (
 )
 
 // IngestBatch is the body of POST /v1/ingest. Every record in it shares drone_id and boot_id.
-// The stats field of §3.2 arrives with the agent's queue in Phase 3.
 type IngestBatch struct {
 	BatchID   string           `json:"batch_id"`
 	DroneID   string           `json:"drone_id"`
@@ -66,7 +65,7 @@ type IngestResponse struct {
 type TelemetryCounts struct {
 	Accepted  int `json:"accepted"`
 	Duplicate int `json:"duplicate"`
-	Stale     int `json:"stale"` // always 0 until Phase 5 adds the ordering rule
+	Stale     int `json:"stale"` // always 0 until Phase 3 adds the ordering rule
 }
 
 type LogCounts struct {

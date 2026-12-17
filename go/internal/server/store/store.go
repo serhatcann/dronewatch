@@ -41,7 +41,7 @@ type IngestResult struct {
 
 // Ingest stores one batch in a single transaction: register the drone, insert its records
 // (skipping ones already stored), copy the newest new frame into drone_state, and read the
-// drone back. Phase 5 adds the §3.6 ordering rule; until then the batch's newest frame wins.
+// drone back. Phase 3 adds the §3.6 ordering rule; until then the batch's newest frame wins.
 func (s *Store) Ingest(ctx context.Context, b *contracts.IngestBatch, receivedAt time.Time) (IngestResult, error) {
 	res := IngestResult{BootID: b.BootID}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
