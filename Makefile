@@ -13,7 +13,7 @@ DOCKER_LINT ?= docker build --progress=plain --target lint
 when = if [ -e "$(1)" ]; then $(3); else echo "skip $@: $(1) does not exist yet (PLAN.md Phase $(2))"; fi
 
 .DEFAULT_GOAL := help
-.PHONY: help up down reset logs test test-c test-go test-web e2e load-test lint
+.PHONY: help up down reset logs test test-c test-go test-web e2e load-test lint kmod-golden
 
 help: ## List the available targets
 	@echo "Usage: make <target>"
@@ -26,7 +26,7 @@ up: ## Build and start the whole stack in the foreground (UI on http://localhost
 down: ## Stop the stack and keep its data volumes
 	@$(call when,docker-compose.yml,1,$(COMPOSE) down --remove-orphans)
 
-reset: ## Stop the stack and delete its volumes (database and shared kernel ring)
+reset: ## Stop the stack and delete its volumes (database and kernel socket)
 	@$(call when,docker-compose.yml,1,$(COMPOSE) down --volumes --remove-orphans)
 
 logs: ## Follow the logs of every service
@@ -53,3 +53,7 @@ lint: ## Linters for every component (C static analysis, golangci-lint, ESLint)
 	@$(call when,kmod/Dockerfile,4,$(DOCKER_LINT) kmod)
 	@$(call when,go/Dockerfile,1,$(DOCKER_LINT) go)
 	@$(call when,web/Dockerfile,1,$(DOCKER_LINT) web)
+
+kmod-golden: ## Regenerate the Go decoder's golden kframes from the C structs (after a kproto.h change)
+	docker build --quiet --target build -t dronewatch/kmod-build:dev kmod >/dev/null
+	docker run --rm dronewatch/kmod-build:dev build/kevent_dump > go/internal/agent/kbridge/testdata/kevents.golden.bin

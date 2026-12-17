@@ -8,8 +8,8 @@ import (
 
 const (
 	reportInterval = 2 * time.Second
-	kernelRate     = 1.0 // synthetic kernel events per second
 	firmwareVer    = "1.4.2"
+	kmodSocket     = "/run/kmod/kmod.sock" // on a volume shared with the kmod container
 )
 
 // constEnv is a drone that sits at its home base with constant sensor readings. It implements agent.Env and is safe for concurrent use

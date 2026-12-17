@@ -123,6 +123,66 @@ func TestKernelEventsAreEnrichedIntoSelfContainedLogs(t *testing.T) {
 	}
 }
 
+// agentMessages lists the messages of the agent's own records in a batch.
+func agentMessages(b *contracts.IngestBatch) []string {
+	var out []string
+	if b == nil {
+		return out
+	}
+	for _, l := range b.Logs {
+		if l.Source == contracts.SourceAgent {
+			out = append(out, string(l.Level)+" "+l.Message)
+		}
+	}
+	return out
+}
+
+// Kernel events lost on the way (kmod's socket buffer or the source's buffer was full) show up
+// as gaps in the kernel's seq; a seq that goes backwards is a kmod restart, not a loss.
+func TestKernelSeqGapsAreReportedAsOneWarn(t *testing.T) {
+	src := &scriptedSource{}
+	a := newTestAgent(Config{}, src, clock.NewFake(t0), nil)
+	poll := func(seqs ...uint32) []string {
+		var evs []kbridge.KEvent
+		for _, s := range seqs {
+			evs = append(evs, kev(s, kbridge.KLvlInfo, "link ok"))
+		}
+		src.push(evs...)
+		a.Poll(t0)
+		b, _ := a.assemble(t0)
+		return agentMessages(b)
+	}
+
+	if got := poll(57, 58); len(got) != 0 {
+		t.Errorf("first events, seq from 57: %q; want no report (nothing was seen before)", got)
+	}
+	if got := poll(60, 61, 70); fmt.Sprint(got) != "[WARN kernel events lost: 9]" {
+		t.Errorf("gaps 59 and 62..69: %q; want one WARN counting 9", got)
+	}
+	if got := poll(1, 2, 3); len(got) != 0 {
+		t.Errorf("seq back to 1 (kmod restarted): %q; want no report", got)
+	}
+	if got := poll(5); fmt.Sprint(got) != "[WARN kernel events lost: 1]" {
+		t.Errorf("after the restart, 3 -> 5: %q; want gap tracking from the new run", got)
+	}
+}
+
+// A poll reads everything waiting, not just one buffer's worth, up to readsPerPoll reads.
+func TestPollDrainsMoreThanOneRead(t *testing.T) {
+	src := &scriptedSource{}
+	a := newTestAgent(Config{}, src, clock.NewFake(t0), nil)
+	var evs []kbridge.KEvent
+	for i := range eventsPerPoll + 10 {
+		evs = append(evs, kev(uint32(i+1), kbridge.KLvlErr, "overcurrent"))
+	}
+	src.push(evs[:eventsPerPoll]...)
+	src.push(evs[eventsPerPoll:]...)
+	a.Poll(t0)
+	if high, _ := a.q.Len(); high != eventsPerPoll+10 || src.pending() != 0 {
+		t.Fatalf("queued %d, %d chunks left; want all %d events in one poll", high, src.pending(), eventsPerPoll+10)
+	}
+}
+
 func TestAgentLogLinesShipAsAgentRecords(t *testing.T) {
 	var out bytes.Buffer
 	base := slog.New(slog.NewTextHandler(&out, nil))
@@ -261,7 +321,7 @@ func TestDropReportShipsEvenWhenTheQueueIsFull(t *testing.T) {
 
 	// Nothing is drained for a minute, as in an outage: the normal lane fills up with INFO.
 	for i := range 60 {
-		src.push(kev(uint32(i+1), kbridge.KLvlInfo, "link ok"), kev(uint32(i+1001), kbridge.KLvlInfo, "link ok"))
+		src.push(kev(uint32(2*i+1), kbridge.KLvlInfo, "link ok"), kev(uint32(2*i+2), kbridge.KLvlInfo, "link ok"))
 		clk.Advance(time.Second)
 		a.Poll(clk.Now())
 	}
@@ -306,7 +366,7 @@ func TestHighLaneOverflowIsReportedAsCritical(t *testing.T) {
 	}
 
 	// It is announced once: with no further loss, later batches have no such record.
-	src.push(kev(100, kbridge.KLvlErr, "again"))
+	src.push(kev(26, kbridge.KLvlErr, "again"))
 	a.Poll(t0)
 	b, _ = a.assemble(t0.Add(time.Minute))
 	if len(b.Logs) != 1 || b.Logs[0].Level != contracts.LevelError {

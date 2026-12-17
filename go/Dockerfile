@@ -29,12 +29,15 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     --mount=type=cache,target=/root/.cache/golangci-lint \
     golangci-lint run ./...
 
-# Runtime base: curl for the Compose health check, and an unprivileged user.
+# Runtime base: curl for the Compose health check, and an unprivileged user. /run/kmod is where
+# dronesim mounts kmod's socket volume; it belongs to the same uid as in kmod's image, whichever
+# container mounts the volume first.
 FROM debian:trixie-20261123-slim AS runtime
 RUN apt-get update && \
     apt-get install -y --no-install-recommends curl && \
     rm -rf /var/lib/apt/lists/* && \
-    useradd --system --uid 10001 --no-create-home app
+    useradd --system --uid 10001 --no-create-home app && \
+    install -d -o app -g app /run/kmod
 USER app
 
 FROM runtime AS dronesim

@@ -3,6 +3,7 @@
 # Works without a .env file: every setting has its default here as ${VAR:-default}, and
 # .env.example documents the overrides. Startup order (PLAN.md Phase 1):
 #   postgres (healthy) -> init (migrate + seed, completes) -> server (healthy) -> dronesim, web -> gateway
+#   kmod (healthy: its socket exists) -> dronesim
 
 name: dronewatch
 
@@ -69,11 +70,30 @@ services:
       start_period: 5s
     restart: unless-stopped
 
+  # The emulated kernel module: one kernel device per drone, served over a Unix socket on the
+  # shared ksock volume.
+  kmod:
+    build:
+      context: ./kmod
+      target: runtime
+    image: dronewatch/kmod:dev
+    command: ["--devices", "${SIM_DRONES:-5}"]
+    volumes:
+      - ksock:/run/kmod
+    healthcheck:
+      test: ["CMD", "test", "-S", "/run/kmod/kmod.sock"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    restart: unless-stopped
+
   dronesim:
     build:
       context: ./go
       target: dronesim
     image: dronewatch/dronesim:dev
+    volumes:
+      - ksock:/run/kmod
     environment:
       SERVER_URL: http://server:8080
       SIM_DRONES: ${SIM_DRONES:-5}
@@ -83,6 +103,8 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
     depends_on:
       server:
+        condition: service_healthy
+      kmod:
         condition: service_healthy
     restart: unless-stopped
 
@@ -108,3 +130,4 @@ services:
 
 volumes:
   pgdata:
+  ksock:

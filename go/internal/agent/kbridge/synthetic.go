@@ -22,8 +22,8 @@ var samples = []sample{
 	{1, KLvlCrit, -110, "flightctl: watchdog timeout, entering failsafe"},
 }
 
-// SyntheticSource generates kernel events for one device at a steady average rate, in pure Go.
-// It stands in for the C emulator (kmod). Not safe for concurrent use.
+// SyntheticSource generates kernel events for one device at a steady average rate, in pure Go,
+// for tests that run without the C emulator (kmod). Not safe for concurrent use.
 type SyntheticSource struct {
 	rng   *rand.Rand
 	rate  float64 // events per second

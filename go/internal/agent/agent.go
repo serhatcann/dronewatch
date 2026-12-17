@@ -19,7 +19,8 @@ import (
 // Limits of the pipeline. They are constants because nothing needs to change them at run time.
 const (
 	telemetryCap    = 300 // frames held while the server is unreachable
-	eventsPerPoll   = 256 // kernel events read per poll; more are lost at the source
+	eventsPerPoll   = 256 // kernel events read per Read call
+	readsPerPoll    = 4   // Read calls per poll at most: 1,024 events per poll, 4,096/s
 	maxLogsPerBatch = 500
 	dropReportEvery = 10 * time.Second
 	minShippedLevel = slog.LevelInfo // the agent's own DEBUG lines stay local
@@ -71,9 +72,10 @@ type Agent struct {
 	log  *slog.Logger
 
 	// Owned by the polling goroutine.
-	events  []kbridge.KEvent
-	telSeq  uint64
-	lastTel time.Time
+	events   []kbridge.KEvent
+	lastKSeq uint32 // kernel seq of the last event read; 0 before the first
+	telSeq   uint64
+	lastTel  time.Time
 
 	// Owned by the flushing goroutine.
 	lastDropReport time.Time
@@ -148,12 +150,30 @@ loop:
 	wg.Wait()
 }
 
-// Poll reads the kernel events due at now, enriches them into the queue, and samples telemetry
+// Poll reads the waiting kernel events, enriches them into the queue, and samples telemetry
 // when it is due. It never blocks. Call it from one goroutine.
+//
+// The kernel numbers each device's events, so a jump in seq means events were lost on the way:
+// kmod's socket buffer was full, the source's buffer was full, or the connection was down. Poll
+// adds up the gaps and logs them as one WARN. A seq that goes backwards means kmod restarted,
+// and counting starts again from there.
 func (a *Agent) Poll(now time.Time) {
-	n := a.src.Read(now, a.events)
-	for _, ev := range a.events[:n] {
-		a.q.Offer(a.enr.Kernel(ev))
+	var lost uint64
+	for range readsPerPoll {
+		n := a.src.Read(now, a.events)
+		for _, ev := range a.events[:n] {
+			if a.lastKSeq != 0 && ev.Seq > a.lastKSeq {
+				lost += uint64(ev.Seq - a.lastKSeq - 1)
+			}
+			a.lastKSeq = ev.Seq
+			a.q.Offer(a.enr.Kernel(ev))
+		}
+		if n < len(a.events) {
+			break
+		}
+	}
+	if lost > 0 {
+		a.log.Warn(fmt.Sprintf("kernel events lost: %d", lost))
 	}
 	if a.lastTel.IsZero() || now.Sub(a.lastTel) >= a.cfg.ReportInterval {
 		a.lastTel = now
