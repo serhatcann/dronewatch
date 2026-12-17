@@ -1,0 +1,20 @@
+# Gateway: the only port the browser uses (PLAN.md §2, D-08).
+# /api/* and /ws go to the Go server; everything else goes to the Next.js app. One origin means
+# no CORS and no server URLs baked into the web build.
+{
+	admin off
+	auto_https off
+}
+
+:3000 {
+	handle /api/* {
+		reverse_proxy server:8080
+	}
+	# Caddy proxies the WebSocket upgrade natively.
+	handle /ws {
+		reverse_proxy server:8080
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}
