@@ -21,6 +21,7 @@ import (
 
 	"dronewatch/internal/contracts"
 	"dronewatch/internal/platform/clock"
+	"dronewatch/internal/server/alerts"
 	"dronewatch/internal/server/ingest"
 	"dronewatch/internal/server/liveness"
 	"dronewatch/internal/server/store"
@@ -33,6 +34,13 @@ const (
 
 	offlineAfter = 15 * time.Second
 )
+
+// rules are the §3.6 defaults. frame breaches none of them.
+var rules = []alerts.Rule{
+	{Type: contracts.AlertLowBattery, Trigger: 20, Clear: 25},
+	{Type: contracts.AlertHighMotorTemp, Trigger: 80, Clear: 75},
+	{Type: contracts.AlertWeakSignal, Trigger: -90, Clear: -85},
+}
 
 var t0 = time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
 
@@ -91,7 +99,7 @@ func newEnv(t *testing.T, slots int) *env {
 	t.Cleanup(pool.Close)
 
 	e := &env{t: t, pool: pool, store: st, clk: clock.NewFake(t0), pub: &recorder{}}
-	e.h = ingest.NewHandler(st, e.pub, e.clk, quiet(), slots, 10*time.Second)
+	e.h = ingest.NewHandler(st, e.pub, e.clk, quiet(), rules, slots, 10*time.Second)
 	return e
 }
 

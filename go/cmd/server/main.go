@@ -10,6 +10,7 @@
 //	INGEST_MAX_INFLIGHT  ingest transactions allowed at once, below DB_MAX_CONNS (default 16)
 //	INGEST_TIMEOUT       time one ingest transaction may take (default 10s)
 //	OFFLINE_AFTER        silence after which a drone is OFFLINE, at least (default 15s)
+//	ALERT_*              alert thresholds (§3.6); see .env.example
 package main
 
 import (
@@ -25,6 +26,7 @@ import (
 
 	"dronewatch/internal/platform/clock"
 	"dronewatch/internal/platform/config"
+	"dronewatch/internal/server/alerts"
 	"dronewatch/internal/server/api"
 	"dronewatch/internal/server/hub"
 	"dronewatch/internal/server/ingest"
@@ -65,6 +67,7 @@ func run(ctx context.Context, args []string, log *slog.Logger) error {
 type settings struct {
 	maxConns, maxInflight       int
 	ingestTimeout, offlineAfter time.Duration
+	rules                       []alerts.Rule
 }
 
 func loadSettings() (settings, error) {
@@ -82,6 +85,9 @@ func loadSettings() (settings, error) {
 		return st, err
 	}
 	if st.offlineAfter, err = config.Duration("OFFLINE_AFTER", 15*time.Second); err != nil {
+		return st, err
+	}
+	if st.rules, err = alerts.RulesFromEnv(); err != nil {
 		return st, err
 	}
 	// The slots must leave connections for the REST API and the liveness monitor, or a saturated
@@ -125,9 +131,9 @@ func serve(ctx context.Context, dbURL string, log *slog.Logger) error {
 	defer func() { stopMonitor(); <-monitorDone }()
 
 	mux := http.NewServeMux()
-	mux.Handle("POST /v1/ingest", ingest.NewHandler(db, h, clk, log, st.maxInflight, st.ingestTimeout))
+	mux.Handle("POST /v1/ingest", ingest.NewHandler(db, h, clk, log, st.rules, st.maxInflight, st.ingestTimeout))
 	mux.HandleFunc("GET /ws", h.ServeWS)
-	(&api.API{Store: db, Log: log}).Register(mux)
+	(&api.API{Store: db, Pub: h, Clock: clk, Log: log}).Register(mux)
 
 	srv := &http.Server{
 		Addr:              config.String("HTTP_ADDR", ":8080"),

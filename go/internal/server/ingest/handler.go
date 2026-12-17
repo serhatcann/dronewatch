@@ -10,12 +10,13 @@ import (
 	"dronewatch/internal/contracts"
 	"dronewatch/internal/platform/clock"
 	"dronewatch/internal/platform/httpx"
+	"dronewatch/internal/server/alerts"
 	"dronewatch/internal/server/store"
 )
 
 // Store and Publisher are what the handler needs, so tests can pass fakes.
 type Store interface {
-	Ingest(ctx context.Context, b *contracts.IngestBatch, receivedAt time.Time) (store.IngestResult, error)
+	Ingest(ctx context.Context, b *contracts.IngestBatch, rules []alerts.Rule, receivedAt time.Time) (store.IngestResult, error)
 }
 
 type Publisher interface {
@@ -28,16 +29,18 @@ type Handler struct {
 	pub     Publisher
 	clock   clock.Clock
 	log     *slog.Logger
+	rules   []alerts.Rule
 	timeout time.Duration
 	slots   chan struct{} // one token per transaction allowed to run at once
 	shed    atomic.Uint64 // requests answered 503 because every slot was taken
 }
 
-// NewHandler returns a handler that lets at most maxInflight transactions run at once and gives
-// each one timeout to finish. Size maxInflight below the database pool, so that reads, the
-// liveness monitor and the command service can still get a connection when ingest is saturated.
-func NewHandler(s Store, pub Publisher, clk clock.Clock, log *slog.Logger, maxInflight int, timeout time.Duration) *Handler {
-	return &Handler{store: s, pub: pub, clock: clk, log: log, timeout: timeout, slots: make(chan struct{}, maxInflight)}
+// NewHandler returns a handler that evaluates rules on every batch, lets at most maxInflight
+// transactions run at once and gives each one timeout to finish. Size maxInflight below the
+// database pool, so that reads, the liveness monitor and the command service can still get a
+// connection when ingest is saturated.
+func NewHandler(s Store, pub Publisher, clk clock.Clock, log *slog.Logger, rules []alerts.Rule, maxInflight int, timeout time.Duration) *Handler {
+	return &Handler{store: s, pub: pub, clock: clk, log: log, rules: rules, timeout: timeout, slots: make(chan struct{}, maxInflight)}
 }
 
 // Shed is how many requests were turned away with 503 because the server was at capacity.
@@ -69,7 +72,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// A batch stuck behind a lock or a slow database must not hold its slot for ever.
 	ctx, cancel := context.WithTimeout(r.Context(), h.timeout)
 	defer cancel()
-	res, err := h.store.Ingest(ctx, b, h.clock.Now())
+	res, err := h.store.Ingest(ctx, b, h.rules, h.clock.Now())
 	if err != nil {
 		// The batch is fine but can't be stored now: 503 + Retry-After asks the agent to resend
 		// the same batch, which the idempotency keys make safe (§3.2).
@@ -85,13 +88,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, res.Response)
 }
 
-// Events lists one WebSocket event per new log line, then the drone's state if the batch
-// changed it. The state carries the latest telemetry values, so accepted frames are not
-// published one by one (§3.4). A batch that only repeats known records publishes nothing.
+// Events lists one WebSocket event per new log line and per alert the batch wrote, then the
+// drone's state if the batch changed it. The state carries the latest telemetry values, so
+// accepted frames are not published one by one (§3.4). A batch that only repeats known records
+// publishes nothing.
 func Events(res store.IngestResult) []contracts.Event {
-	events := make([]contracts.Event, 0, len(res.NewLogs)+1)
+	events := make([]contracts.Event, 0, len(res.NewLogs)+len(res.Alerts)+1)
 	for _, l := range res.NewLogs {
 		events = append(events, contracts.Event{Type: contracts.EventLog, Data: l})
+	}
+	for _, a := range res.Alerts {
+		events = append(events, contracts.Event{Type: contracts.EventAlert, Data: a})
 	}
 	if res.Drone != nil {
 		events = append(events, contracts.Event{Type: contracts.EventDroneState, Data: *res.Drone})

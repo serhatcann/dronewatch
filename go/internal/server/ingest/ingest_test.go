@@ -17,6 +17,7 @@ import (
 
 	"dronewatch/internal/contracts"
 	"dronewatch/internal/platform/clock"
+	"dronewatch/internal/server/alerts"
 	"dronewatch/internal/server/store"
 )
 
@@ -153,7 +154,7 @@ func TestValidateCanonicalisesBootID(t *testing.T) {
 
 type fakeStore struct{ err error }
 
-func (f fakeStore) Ingest(_ context.Context, b *contracts.IngestBatch, _ time.Time) (store.IngestResult, error) {
+func (f fakeStore) Ingest(_ context.Context, b *contracts.IngestBatch, _ []alerts.Rule, _ time.Time) (store.IngestResult, error) {
 	if f.err != nil {
 		return store.IngestResult{}, f.err
 	}
@@ -172,7 +173,7 @@ func (p *fakePublisher) Publish(events []contracts.Event) {
 }
 
 func serve(t *testing.T, s fakeStore, p *fakePublisher) *httptest.ResponseRecorder {
-	h := NewHandler(s, p, clock.NewFake(now), slog.New(slog.NewTextHandler(io.Discard, nil)), 4, time.Second)
+	h := NewHandler(s, p, clock.NewFake(now), slog.New(slog.NewTextHandler(io.Discard, nil)), nil, 4, time.Second)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, request(gzipped(t, mustJSON(t, validBatch())), true))
 	return w
@@ -207,19 +208,19 @@ type gatedStore struct {
 	release chan struct{}
 }
 
-func (g gatedStore) Ingest(ctx context.Context, b *contracts.IngestBatch, at time.Time) (store.IngestResult, error) {
+func (g gatedStore) Ingest(ctx context.Context, b *contracts.IngestBatch, _ []alerts.Rule, at time.Time) (store.IngestResult, error) {
 	g.started <- struct{}{}
 	select {
 	case <-g.release:
 	case <-ctx.Done():
 		return store.IngestResult{}, ctx.Err()
 	}
-	return fakeStore{}.Ingest(ctx, b, at)
+	return fakeStore{}.Ingest(ctx, b, nil, at)
 }
 
 func TestHandlerShedsWithoutWaitingWhenEverySlotIsTaken(t *testing.T) {
 	g := gatedStore{started: make(chan struct{}, 2), release: make(chan struct{})}
-	h := NewHandler(g, &fakePublisher{}, clock.NewFake(now), slog.New(slog.NewTextHandler(io.Discard, nil)), 2, time.Minute)
+	h := NewHandler(g, &fakePublisher{}, clock.NewFake(now), slog.New(slog.NewTextHandler(io.Discard, nil)), nil, 2, time.Minute)
 	body := gzipped(t, mustJSON(t, validBatch()))
 
 	// Two requests take both slots and stay inside the store.
@@ -267,7 +268,7 @@ func TestHandlerRejectsAnInvalidBatchBeforeTheStore(t *testing.T) {
 	b := validBatch()
 	b.Telemetry[0].TS = now.Add(time.Hour)
 	h := NewHandler(fakeStore{err: errors.New("must not be called")}, &fakePublisher{}, clock.NewFake(now),
-		slog.New(slog.NewTextHandler(io.Discard, nil)), 1, time.Second)
+		slog.New(slog.NewTextHandler(io.Discard, nil)), nil, 1, time.Second)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, request(gzipped(t, mustJSON(t, b)), true))
 	if w.Code != http.StatusBadRequest {

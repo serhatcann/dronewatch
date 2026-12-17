@@ -19,4 +19,5 @@ type EventType string
 const (
 	EventDroneState EventType = "drone_state" // Data: DroneView
 	EventLog        EventType = "log"         // Data: LogRecord
+	EventAlert      EventType = "alert"       // Data: Alert
 )

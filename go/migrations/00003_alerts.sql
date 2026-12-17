@@ -1,4 +1,5 @@
--- Alert incidents (PLAN.md §3.5, §3.6). The alerting engine arrives in Phase 6.
+-- Alert incidents (PLAN.md §3.5, §3.6): one row per incident, written by ingest and acknowledged
+-- by operators.
 
 -- +goose Up
 CREATE TABLE alerts (

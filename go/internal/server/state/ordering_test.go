@@ -93,8 +93,8 @@ func TestApply(t *testing.T) {
 	}
 	for _, c := range cases {
 		res := Apply(c.prev, c.boot, c.frames)
-		if res.Applied != c.applied || res.Stale != c.stale {
-			t.Errorf("%s: applied %d, stale %d; want %d, %d", c.name, res.Applied, res.Stale, c.applied, c.stale)
+		if len(res.Applied) != c.applied || res.Stale != c.stale {
+			t.Errorf("%s: applied %d, stale %d; want %d, %d", c.name, len(res.Applied), res.Stale, c.applied, c.stale)
 		}
 		if res.Last == nil || res.Last.BootID != c.wantBoot || res.Last.Seq != c.wantSeq {
 			t.Errorf("%s: last = %+v; want run %s seq %d", c.name, res.Last, c.wantBoot, c.wantSeq)
@@ -106,11 +106,11 @@ func TestApply(t *testing.T) {
 		if !c.wantLastUnchanged && !res.Last.TS.Equal(t0.Add(c.wantLastOffset)) {
 			t.Errorf("%s: last.TS = %v; want %v", c.name, res.Last.TS, t0.Add(c.wantLastOffset))
 		}
-		switch {
-		case c.wantNewestSeq == 0 && res.Newest != nil:
-			t.Errorf("%s: newest = %+v; want none", c.name, res.Newest)
-		case c.wantNewestSeq != 0 && (res.Newest == nil || res.Newest.Seq != c.wantNewestSeq):
-			t.Errorf("%s: newest = %+v; want seq %d", c.name, res.Newest, c.wantNewestSeq)
+		switch newest := res.Newest(); {
+		case c.wantNewestSeq == 0 && newest != nil:
+			t.Errorf("%s: newest = %+v; want none", c.name, newest)
+		case c.wantNewestSeq != 0 && (newest == nil || newest.Seq != c.wantNewestSeq):
+			t.Errorf("%s: newest = %+v; want seq %d", c.name, newest, c.wantNewestSeq)
 		}
 	}
 }

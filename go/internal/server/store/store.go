@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"dronewatch/internal/contracts"
+	"dronewatch/internal/server/alerts"
 	"dronewatch/internal/server/state"
 )
 
@@ -40,6 +41,7 @@ func (s *Store) Close() { s.pool.Close() }
 type IngestResult struct {
 	Response contracts.IngestResponse
 	NewLogs  []contracts.LogRecord // rows actually inserted; duplicates are left out
+	Alerts   []contracts.Alert     // incidents the batch opened, extended or resolved, as written
 	// Drone is the drone's state after the transaction, or nil if the batch changed nothing a
 	// client can see (a duplicate or stale batch from a drone that was already ONLINE).
 	Drone *contracts.DroneView
@@ -47,15 +49,17 @@ type IngestResult struct {
 
 // Ingest stores one batch in a single transaction (§3.2, Phase 3 steps 0–4):
 //
-//  0. register the drone if it is new, then lock its drone_state row. Concurrent batches for
-//     one drone queue up on this lock and apply one after another; other drones don't wait.
+//  0. register the drone if it is new, then lock its drone_state row and its open alerts.
+//     Concurrent batches for one drone queue up on this lock and apply one after another; other
+//     drones don't wait.
 //  1. insert the logs, skipping those already stored (the idempotency key is the primary key);
 //  2. insert the telemetry the same way, which yields the frames that are new;
-//  3. run state.Apply on the new frames: only a frame newer than the state may change it;
-//  4. write drone_state: the drone is ONLINE and was seen at receivedAt.
+//  3. run state.Apply on the new frames: only a frame newer than the state may change it. Then
+//     run the applied frames through the alert rules;
+//  4. write drone_state: the drone is ONLINE and was seen at receivedAt. Then write the alerts.
 //
 // The caller publishes the result after the commit, so a rolled-back batch is never announced.
-func (s *Store) Ingest(ctx context.Context, b *contracts.IngestBatch, receivedAt time.Time) (IngestResult, error) {
+func (s *Store) Ingest(ctx context.Context, b *contracts.IngestBatch, rules []alerts.Rule, receivedAt time.Time) (IngestResult, error) {
 	var res IngestResult
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		cur, err := lockDrone(ctx, tx, b.DroneID)
@@ -67,8 +71,14 @@ func (s *Store) Ingest(ctx context.Context, b *contracts.IngestBatch, receivedAt
 			return err
 		}
 		applied := state.Apply(cur.last, b.BootID, newFrames)
-		changed := applied.Applied > 0 || cur.connectivity != contracts.Online
+		changes := alerts.Evaluate(b.DroneID, rules, cur.openAlerts, applied.Applied)
+		// An alert changes only on an applied frame, which already bumps the drone's version, so
+		// the drone_state event below carries the new open-alert count and display status.
+		changed := len(applied.Applied) > 0 || cur.connectivity != contracts.Online
 		if err := writeState(ctx, tx, b, applied, changed, receivedAt); err != nil {
+			return err
+		}
+		if res.Alerts, err = writeAlerts(ctx, tx, changes, receivedAt); err != nil {
 			return err
 		}
 		if changed {
@@ -81,7 +91,7 @@ func (s *Store) Ingest(ctx context.Context, b *contracts.IngestBatch, receivedAt
 		res.NewLogs = newLogs
 		res.Response = contracts.IngestResponse{
 			Telemetry: contracts.TelemetryCounts{
-				Accepted: applied.Applied, Stale: applied.Stale, Duplicate: len(b.Telemetry) - len(newFrames),
+				Accepted: len(applied.Applied), Stale: applied.Stale, Duplicate: len(b.Telemetry) - len(newFrames),
 			},
 			Logs: contracts.LogCounts{Accepted: len(newLogs), Duplicate: len(b.Logs) - len(newLogs)},
 		}
@@ -96,17 +106,24 @@ func (s *Store) Ingest(ctx context.Context, b *contracts.IngestBatch, receivedAt
 // lockedDrone is a drone's state as read under its row lock.
 type lockedDrone struct {
 	connectivity contracts.Connectivity
-	last         *state.Last // nil until the drone has had a frame applied
+	last         *state.Last       // nil until the drone has had a frame applied
+	openAlerts   []contracts.Alert // ACTIVE and ACKNOWLEDGED, at most one per type
 }
 
-// lockDrone registers the drone if it is new, then locks its drone_state row until the
-// transaction ends. A new drone starts OFFLINE with no frames, so its first batch flips it
-// ONLINE like any other reconnect. The three statements share one round trip.
+// lockDrone registers the drone if it is new, then locks its drone_state row and its open
+// alerts until the transaction ends. A new drone starts OFFLINE with no frames, so its first
+// batch flips it ONLINE like any other reconnect. The four statements share one round trip.
+//
+// Locking the open alerts serialises this batch with an operator's acknowledgement of one of
+// them (Store.AckAlert): whichever comes second sees the other's result. Locks are always
+// taken in this order, drone_state first, and the acknowledgement locks only its alert row, so
+// the two can't deadlock.
 func lockDrone(ctx context.Context, tx pgx.Tx, id string) (lockedDrone, error) {
 	batch := &pgx.Batch{}
 	batch.Queue(`INSERT INTO drones (id, name) VALUES ($1, $1) ON CONFLICT (id) DO NOTHING`, id)
 	batch.Queue(`INSERT INTO drone_state (drone_id, connectivity) VALUES ($1, 'OFFLINE') ON CONFLICT (drone_id) DO NOTHING`, id)
 	batch.Queue(`SELECT connectivity, last_boot_id::text, last_seq, last_ts FROM drone_state WHERE drone_id = $1 FOR UPDATE`, id)
+	batch.Queue(`SELECT `+alertColumns+` FROM alerts WHERE drone_id = $1 AND status <> 'RESOLVED' FOR UPDATE`, id)
 	results := tx.SendBatch(ctx, batch)
 	defer func() { _ = results.Close() }()
 
@@ -127,6 +144,15 @@ func lockDrone(ctx context.Context, tx pgx.Tx, id string) (lockedDrone, error) {
 	if boot != nil && seq != nil && ts != nil { // written together, so all three are set or none
 		d.last = &state.Last{BootID: *boot, Seq: uint64(*seq), TS: *ts}
 	}
+	rows, err := results.Query()
+	if err != nil {
+		return lockedDrone{}, fmt.Errorf("lock open alerts: %w", err)
+	}
+	if d.openAlerts, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (contracts.Alert, error) {
+		return scanAlert(row)
+	}); err != nil {
+		return lockedDrone{}, fmt.Errorf("lock open alerts: %w", err)
+	}
 	return d, nil
 }
 
@@ -138,7 +164,7 @@ func writeState(ctx context.Context, tx pgx.Tx, b *contracts.IngestBatch, r stat
 	if changed {
 		bump = 1
 	}
-	f := r.Newest
+	f := r.Newest()
 	if f == nil {
 		_, err := tx.Exec(ctx, `
 			UPDATE drone_state SET connectivity = 'ONLINE', last_seen_at = $2, updated_at = $2, version = version + $3

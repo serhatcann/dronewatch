@@ -71,3 +71,21 @@ const (
 	StatusWarning DisplayStatus = "WARNING"
 	StatusOffline DisplayStatus = "OFFLINE"
 )
+
+// AlertType is what an alert rule watches (§3.6).
+type AlertType string
+
+const (
+	AlertLowBattery    AlertType = "LOW_BATTERY"
+	AlertHighMotorTemp AlertType = "HIGH_MOTOR_TEMP"
+	AlertWeakSignal    AlertType = "WEAK_SIGNAL"
+)
+
+// AlertStatus is where an incident is in its lifecycle (§3.6). ACTIVE and ACKNOWLEDGED are open.
+type AlertStatus string
+
+const (
+	AlertActive       AlertStatus = "ACTIVE"
+	AlertAcknowledged AlertStatus = "ACKNOWLEDGED"
+	AlertResolved     AlertStatus = "RESOLVED"
+)

@@ -3,25 +3,48 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
 
 	"dronewatch/internal/contracts"
+	"dronewatch/internal/platform/clock"
 	"dronewatch/internal/platform/httpx"
+	"dronewatch/internal/server/store"
 )
 
 type Store interface {
 	Ping(ctx context.Context) error
 	ListDrones(ctx context.Context) ([]contracts.DroneView, error)
+	AckAlert(ctx context.Context, id, operator string, at time.Time) (contracts.Alert, bool, error)
+}
+
+type Publisher interface {
+	Publish(events []contracts.Event) // must not block (house rule 3)
 }
 
 type API struct {
 	Store Store
+	Pub   Publisher
+	Clock clock.Clock
 	Log   *slog.Logger
 }
 
+// Limits on POST /api/alerts/{id}/ack.
+const (
+	maxAckBody     = 1 << 10 // bytes
+	maxOperatorLen = 64      // characters
+)
+
 func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/drones", a.listDrones)
+	mux.HandleFunc("POST /api/alerts/{id}/ack", a.ackAlert)
 	mux.HandleFunc("GET /healthz", a.healthz)
 	mux.HandleFunc("GET /readyz", a.readyz)
 }
@@ -52,4 +75,44 @@ func (a *API) readyz(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+}
+
+// ackAlert acknowledges an alert (§3.3, §3.6): 200 with the alert, also when it was already
+// acknowledged; 409 when it is RESOLVED; 404 when there is no such alert. Only a real change is
+// published. An acknowledgement leaves the alert open, so the drone's display status, and
+// therefore its drone_state, doesn't change.
+func (a *API) ackAlert(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := uuid.Parse(id); err != nil {
+		httpx.WriteError(w, http.StatusNotFound, "no such alert")
+		return
+	}
+	var req contracts.AckAlertRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAckBody)).Decode(&req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "body must be {\"operator\": \"…\"}")
+		return
+	}
+	operator := strings.TrimSpace(req.Operator)
+	if operator == "" || utf8.RuneCountInString(operator) > maxOperatorLen {
+		httpx.WriteError(w, http.StatusBadRequest, "operator must be 1 to 64 characters")
+		return
+	}
+
+	alert, changed, err := a.Store.AckAlert(r.Context(), id, operator, a.Clock.Now())
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		httpx.WriteError(w, http.StatusNotFound, "no such alert")
+		return
+	case errors.Is(err, store.ErrAlertResolved):
+		httpx.WriteError(w, http.StatusConflict, "alert is already resolved")
+		return
+	case err != nil:
+		a.Log.Error("acknowledge alert", "alert_id", id, "err", err)
+		httpx.WriteError(w, http.StatusServiceUnavailable, "storage unavailable")
+		return
+	}
+	if changed {
+		a.Pub.Publish([]contracts.Event{{Type: contracts.EventAlert, Data: alert}})
+	}
+	httpx.WriteJSON(w, http.StatusOK, alert)
 }

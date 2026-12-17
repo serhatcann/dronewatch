@@ -34,17 +34,25 @@ func Newer(last *Last, bootID string, f contracts.TelemetryFrame) bool {
 
 // Result is what applying a batch of new frames to a drone's state produced.
 type Result struct {
-	Last    *Last                     // the state's newest frame afterwards; nil if the drone has never sent one
-	Newest  *contracts.TelemetryFrame // the newest frame applied by this call; nil if none was
-	Applied int                       // frames that were newer than the state when their turn came
-	Stale   int                       // frames that weren't: stored as history, but they change nothing
+	Last    *Last                      // the state's newest frame afterwards; nil if the drone has never sent one
+	Applied []contracts.TelemetryFrame // frames that were newer than the state when their turn came, in seq order
+	Stale   int                        // frames that weren't: stored as history, but they change nothing
+}
+
+// Newest is the newest frame this batch applied, or nil if it applied none.
+func (r Result) Newest() *contracts.TelemetryFrame {
+	if len(r.Applied) == 0 {
+		return nil
+	}
+	return &r.Applied[len(r.Applied)-1]
 }
 
 // Apply feeds the frames of one batch (one boot_id, none of them a duplicate) to the state
 // whose newest frame is prev. It sorts them by sequence number and applies each in turn, so the
 // order they arrived in doesn't matter: the newest frame of a batch always ends up as the
 // state, and the older ones in the same batch are applied on the way, each one newer than the
-// last. Frames older than prev are stale. Apply is pure: it reads no clock and does no I/O.
+// last. Frames older than prev are stale. Only applied frames may drive alert transitions.
+// Apply is pure: it reads no clock and does no I/O.
 func Apply(prev *Last, bootID string, frames []contracts.TelemetryFrame) Result {
 	res := Result{Last: prev}
 	sorted := slices.SortedFunc(slices.Values(frames), func(a, b contracts.TelemetryFrame) int {
@@ -55,10 +63,8 @@ func Apply(prev *Last, bootID string, frames []contracts.TelemetryFrame) Result 
 			res.Stale++
 			continue
 		}
-		res.Applied++
+		res.Applied = append(res.Applied, f)
 		res.Last = &Last{BootID: bootID, Seq: f.Seq, TS: f.TS}
-		newest := f
-		res.Newest = &newest
 	}
 	return res
 }
