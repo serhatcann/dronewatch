@@ -46,3 +46,9 @@ export interface LogRecord {
 
 /** An event inside a batch frame: {"type", "data"}. Only the types this UI uses so far; parseFrame skips the rest. */
 export type LiveEvent = { type: "drone_state"; data: DroneView } | { type: "log"; data: LogRecord };
+
+/** A client → server WebSocket message (§3.4). Each filter field is optional. */
+export type ClientMessage =
+  | { op: "subscribe"; topic: "fleet" }
+  | { op: "subscribe"; topic: "logs"; filter?: { drone?: string; min_level?: Level; source?: Source } }
+  | { op: "unsubscribe"; topic: "fleet" | "logs" };

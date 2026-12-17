@@ -1,14 +1,20 @@
 // The live connection to /ws (PLAN.md §3.4): connect, and reconnect after a drop.
 
-import type { LiveEvent } from "./contracts";
+import type { ClientMessage, LiveEvent } from "./contracts";
 import { parseFrame } from "./live";
 
 const RETRY_MS = 2000;
 
+/** What this UI subscribes to: the whole fleet topic and every log line. */
+const SUBSCRIPTIONS: ClientMessage[] = [
+  { op: "subscribe", topic: "fleet" },
+  { op: "subscribe", topic: "logs" },
+];
+
 export interface LiveHandlers {
   /** Called once per frame with all of its events, so the UI updates once per frame. */
   onEvents(events: LiveEvent[]): void;
-  /** Called on every (re)connect: refetch REST snapshots here, since events were missed (§3.4). */
+  /** Called on every (re)connect, after subscribing: refetch REST snapshots here, since events were missed (§3.4). */
   onOpen(): void;
 }
 
@@ -22,7 +28,11 @@ export function connectLive(handlers: LiveHandlers): () => void {
     const scheme = window.location.protocol === "https:" ? "wss" : "ws";
     const ws = new WebSocket(`${scheme}://${window.location.host}/ws`);
     socket = ws;
-    ws.onopen = () => handlers.onOpen();
+    // Subscribe again on every (re)connect, then refetch the snapshots (§3.4).
+    ws.onopen = () => {
+      for (const m of SUBSCRIPTIONS) ws.send(JSON.stringify(m));
+      handlers.onOpen();
+    };
     ws.onmessage = (msg) => {
       if (typeof msg.data !== "string") return;
       const events = parseFrame(msg.data);

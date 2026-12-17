@@ -3,7 +3,6 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -22,23 +21,12 @@ import (
 	"dronewatch/internal/server/store"
 )
 
-type Store interface {
-	Ping(ctx context.Context) error
-	ListDrones(ctx context.Context) ([]contracts.DroneView, error)
-	AckAlert(ctx context.Context, id, operator string, at time.Time) (contracts.Alert, bool, error)
-	CreateCommand(ctx context.Context, drone, key string, typ contracts.CommandType, params json.RawMessage,
-		at, expiresAt time.Time) (contracts.Command, bool, error)
-	PendingCommands(ctx context.Context, drone string, now time.Time, limit int) ([]contracts.Command, error)
-	AckCommand(ctx context.Context, id string, status contracts.CommandStatus, errMsg *string,
-		at, execDeadline time.Time) (contracts.Command, bool, error)
-}
-
 type Publisher interface {
 	Publish(events []contracts.Event) // must not block (house rule 3)
 }
 
 type API struct {
-	Store Store
+	Store *store.Store
 	Pub   Publisher
 	Clock clock.Clock
 	Log   *slog.Logger
@@ -59,6 +47,11 @@ const (
 
 func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/drones", a.listDrones)
+	mux.HandleFunc("GET /api/drones/{id}", a.getDrone)
+	mux.HandleFunc("GET /api/drones/{id}/telemetry", a.droneTelemetry)
+	mux.HandleFunc("GET /api/drones/{id}/commands", a.droneCommands)
+	mux.HandleFunc("GET /api/alerts", a.listAlerts)
+	mux.HandleFunc("GET /api/logs", a.listLogs)
 	mux.HandleFunc("POST /api/alerts/{id}/ack", a.ackAlert)
 	mux.HandleFunc("POST /api/drones/{id}/commands", a.createCommand)
 	mux.HandleFunc("GET /v1/agent/commands", a.pollCommands)

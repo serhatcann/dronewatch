@@ -24,6 +24,23 @@ type DroneView struct {
 	Version             int64         `json:"version"` // clients keep the highest
 }
 
+// DroneDetail is the body of GET /api/drones/{id}: the drone with its latest telemetry, and its
+// open alerts.
+type DroneDetail struct {
+	DroneView
+	Alerts []Alert `json:"alerts"` // ACTIVE and ACKNOWLEDGED, newest first
+}
+
+// TelemetryPoint is one time bucket of GET /api/drones/{id}/telemetry: the averages of the
+// frames whose device time falls in [ts, ts + bucket).
+type TelemetryPoint struct {
+	TS         time.Time `json:"ts"`
+	BatteryPct float64   `json:"battery_pct"`
+	SignalDBM  float64   `json:"signal_dbm"`
+	MotorTempC float64   `json:"motor_temp_c"`
+	AltM       float64   `json:"alt_m"`
+}
+
 // Alert is one incident: a row of the alerts table (§3.5), the data of an alert event, and the
 // body of POST /api/alerts/{id}/ack. opened_at, last_breach_at and resolved_at are the device
 // times of the frames that caused them; acknowledged_at and updated_at are server times.

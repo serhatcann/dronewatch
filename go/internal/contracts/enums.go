@@ -25,6 +25,14 @@ func (l Level) Rank() (int16, bool) {
 	return 0, false
 }
 
+// LevelOfRank is the level at rank r, the inverse of Rank; DEBUG for a rank out of range.
+func LevelOfRank(r int16) Level {
+	if r < 0 || int(r) >= len(levels) {
+		return LevelDebug
+	}
+	return levels[r]
+}
+
 // Source says where a log line came from.
 type Source string
 

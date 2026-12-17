@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"dronewatch/internal/contracts"
@@ -39,7 +40,8 @@ func testBatch() *contracts.IngestBatch {
 }
 
 // server is a scripted ingest endpoint: each request gets the next handler in steps, and the last
-// step repeats. It records every request body it receives.
+// step repeats. It records every request body it receives. It runs on httptest's in-memory
+// network, so its Client works inside a synctest bubble.
 type server struct {
 	*httptest.Server
 	mu     sync.Mutex
@@ -49,7 +51,7 @@ type server struct {
 func newServer(t *testing.T, steps ...http.HandlerFunc) *server {
 	t.Helper()
 	s := &server{}
-	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.Server = httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		s.mu.Lock()
 		i := min(len(s.bodies), len(steps)-1)
@@ -57,7 +59,7 @@ func newServer(t *testing.T, steps ...http.HandlerFunc) *server {
 		s.mu.Unlock()
 		steps[i](w, r)
 	}))
-	t.Cleanup(s.Close)
+	s.Client() // starts the server and sets s.URL
 	return s
 }
 
@@ -111,9 +113,9 @@ type writerFunc func([]byte)
 
 func (f writerFunc) Write(p []byte) (int, error) { f(p); return len(p), nil }
 
-func fastShipper(url string, log *slog.Logger) *Shipper {
+func fastShipper(srv *server, log *slog.Logger) *Shipper {
 	return New(Config{
-		URL: url, Client: &http.Client{}, AttemptTimeout: 100 * time.Millisecond,
+		URL: srv.URL, Client: srv.Client(), AttemptTimeout: 100 * time.Millisecond,
 		BackoffBase: time.Millisecond, BackoffMax: 5 * time.Millisecond, Log: log,
 	})
 }
@@ -161,7 +163,16 @@ func TestBackoffIsFullJitterAndBounded(t *testing.T) {
 }
 
 // 503s, 429s, a timeout and a lost response in a row, and then success: the same bytes every time.
+//
+// It runs in a synctest bubble: its clock only moves when every goroutine is blocked, so the
+// 100 ms attempt timeout fires on the hang step alone. On the real clock, a CPU-starved run (go
+// test -race ./... in Docker) could time out another step before its request reached the server,
+// making a seventh attempt.
 func TestRetriesTheSameBytesUntilAccepted(t *testing.T) {
+	synctest.Test(t, testRetriesTheSameBytesUntilAccepted)
+}
+
+func testRetriesTheSameBytesUntilAccepted(t *testing.T) {
 	srv := newServer(t,
 		status(http.StatusServiceUnavailable, "Retry-After", "1"),
 		status(http.StatusTooManyRequests),
@@ -171,7 +182,7 @@ func TestRetriesTheSameBytesUntilAccepted(t *testing.T) {
 		status(http.StatusOK),
 	)
 	logs := &logCapture{}
-	s := fastShipper(srv.URL, logs.logger())
+	s := fastShipper(srv, logs.logger())
 
 	if err := s.Send(t.Context(), testBatch()); err != nil {
 		t.Fatalf("Send: %v", err)
@@ -198,7 +209,7 @@ func TestRetriesTheSameBytesUntilAccepted(t *testing.T) {
 func TestRetryAfterIsAFloorForTheWait(t *testing.T) {
 	srv := newServer(t, status(http.StatusServiceUnavailable, "Retry-After", "1"), status(http.StatusOK))
 	s := New(Config{
-		URL: srv.URL, Client: &http.Client{}, BackoffBase: time.Millisecond, BackoffMax: 80 * time.Millisecond,
+		URL: srv.URL, Client: srv.Client(), BackoffBase: time.Millisecond, BackoffMax: 80 * time.Millisecond,
 		Rand: func() float64 { return 0 }, // jitter alone would wait 0
 	})
 	start := time.Now()
@@ -215,7 +226,7 @@ func TestRejectedBatchesAreDroppedNotRetried(t *testing.T) {
 	for _, code := range []int{http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusForbidden} {
 		srv := newServer(t, status(code), status(http.StatusOK))
 		logs := &logCapture{}
-		s := fastShipper(srv.URL, logs.logger())
+		s := fastShipper(srv, logs.logger())
 
 		err := s.Send(t.Context(), testBatch())
 		rej, ok := errors.AsType[*RejectedError](err)
@@ -237,7 +248,7 @@ func TestRejectedBatchesAreDroppedNotRetried(t *testing.T) {
 func TestSendStopsWhenContextEnds(t *testing.T) {
 	srv := newServer(t, status(http.StatusServiceUnavailable))
 	s := New(Config{
-		URL: srv.URL, Client: &http.Client{}, BackoffBase: time.Hour, BackoffMax: time.Hour,
+		URL: srv.URL, Client: srv.Client(), BackoffBase: time.Hour, BackoffMax: time.Hour,
 		Rand: func() float64 { return 0.99 }, // a very long wait
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
