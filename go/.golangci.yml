@@ -1,0 +1,23 @@
+# golangci-lint v2 configuration. `make lint` runs it in Docker (the go/Dockerfile lint stage).
+version: "2"
+
+linters:
+  # The standard set (errcheck, govet, ineffassign, staticcheck, unused) plus two that catch
+  # leaked HTTP connections and uncancellable requests.
+  default: standard
+  enable:
+    - bodyclose
+    - noctx
+  settings:
+    errcheck:
+      exclude-functions:
+        - (*github.com/coder/websocket.Conn).CloseNow # closing an already-closed socket is fine
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - dronewatch
