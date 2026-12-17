@@ -176,23 +176,20 @@ func TestSocketSendsModesAndRoutesEventsByDevice(t *testing.T) {
 }
 
 // The reader never blocks on a slow agent: once a device's buffer is full, its events are
-// dropped and counted, and the agent later sees the loss as a gap in seq.
+// dropped, and the agent later sees the loss as a gap in seq.
 func TestSocketDropsWhenADeviceBufferIsFull(t *testing.T) {
 	k := newFakeKmod(t)
-	s := startSocket(t, k.path, []Mode{ModeNominal})
-	conn, _ := k.accept(1)
+	s := startSocket(t, k.path, []Mode{ModeNominal, ModeNominal})
+	conn, _ := k.accept(2)
 
 	total := bufferFor(ModeNominal) + 36
 	for i := range total {
 		send(t, conn, 0, KEvent{Seq: uint32(i + 1)})
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for s.Source(0).Dropped() < 36 && time.Now().Before(deadline) {
-		time.Sleep(2 * time.Millisecond)
-	}
-	if d := s.Source(0).Dropped(); d != 36 {
-		t.Fatalf("dropped %d; want 36", d)
-	}
+	// One goroutine reads the connection in order, so once device 1's event arrives, every
+	// event for device 0 has been handled: buffered or dropped.
+	send(t, conn, 1, KEvent{Seq: 1})
+	readUntil(t, s.Source(1), 1)
 
 	buf := make([]KEvent, total)
 	n := s.Source(0).Read(time.Time{}, buf)

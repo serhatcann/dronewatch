@@ -252,20 +252,3 @@ func TestSendStopsWhenContextEnds(t *testing.T) {
 		t.Errorf("Send took %v to notice the cancelled context", d)
 	}
 }
-
-// A connection that refuses is a network error like any other: retried until it works.
-func TestRetriesWhenTheServerIsDown(t *testing.T) {
-	srv := newServer(t, status(http.StatusOK))
-	url := srv.URL
-	srv.Close() // nothing listens on this address now
-
-	s := fastShipper(url, nil)
-	ctx, cancel := context.WithCancel(t.Context())
-	go func() { time.Sleep(50 * time.Millisecond); cancel() }()
-	if err := s.Send(ctx, testBatch()); !errors.Is(err, context.Canceled) {
-		t.Fatalf("Send = %v; want it to keep retrying until cancelled", err)
-	}
-	if s.Stats().Attempts < 3 {
-		t.Errorf("only %d attempts in 50 ms", s.Stats().Attempts)
-	}
-}

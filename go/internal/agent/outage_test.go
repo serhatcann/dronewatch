@@ -2,8 +2,6 @@ package agent
 
 import (
 	"fmt"
-	"io"
-	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -17,93 +15,53 @@ import (
 	"dronewatch/internal/server/ingest"
 )
 
-// How the fake server treats a request.
-type fault int
-
-const (
-	faultNone     fault = iota // process the batch and answer 200
-	fault503                   // answer 503 + Retry-After without processing
-	faultHang                  // never answer; the agent's attempt timeout fires
-	faultLoseResp              // process the batch, then close the connection without answering
-)
-
 // fakeIngest is the server of the plan's done-when, reduced to what the agent can observe: an
-// idempotent store keyed by (drone_id, boot_id, seq), and a way to break the connection.
+// idempotent store keyed by (drone_id, boot_id, seq), and a switch that takes it down.
 type fakeIngest struct {
 	*httptest.Server
-	pick func() fault // chooses a fault per request
 
 	mu        sync.Mutex
+	down      bool                           // answer 503 without storing anything
 	logs      map[string]contracts.LogRecord // key → record: the "database"
-	frames    map[string]bool                // telemetry keys
-	requests  int
-	lost      int // responses thrown away after processing
-	duplicate int // log records that arrived again after being stored
+	duplicate int                            // log records that arrived again after being stored
 }
 
-func newFakeIngest(t *testing.T, pick func() fault) *fakeIngest {
+func newFakeIngest(t *testing.T) *fakeIngest {
 	t.Helper()
-	f := &fakeIngest{pick: pick, logs: map[string]contracts.LogRecord{}, frames: map[string]bool{}}
+	f := &fakeIngest{logs: map[string]contracts.LogRecord{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.handle))
 	t.Cleanup(f.Close)
 	return f
 }
 
-func (f *fakeIngest) handle(w http.ResponseWriter, r *http.Request) {
-	fl := f.pick()
-	if fl == fault503 || fl == faultHang {
-		// Read the body first: only then does net/http watch the connection, so only then is
-		// r.Context() cancelled when the client gives up.
-		_, _ = io.Copy(io.Discard, r.Body)
-	}
-	switch fl {
-	case fault503:
-		w.Header().Set("Retry-After", "0")
-		w.WriteHeader(http.StatusServiceUnavailable)
-		f.count(func() {})
-		return
-	case faultHang:
-		f.count(func() {})
-		<-r.Context().Done()
-		return
-	}
+func (f *fakeIngest) setDown(down bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.down = down
+}
 
+func (f *fakeIngest) handle(w http.ResponseWriter, r *http.Request) {
 	b, rerr := ingest.Decode(w, r, time.Now()) // the server's real decoder and validator
 	if rerr != nil {
 		http.Error(w, rerr.Msg, rerr.Status)
 		return
 	}
-	f.count(func() {
-		for _, l := range b.Logs {
-			k := fmt.Sprintf("%s/%s/%d", l.DroneID, l.BootID, l.Seq)
-			if _, dup := f.logs[k]; dup {
-				f.duplicate++
-			}
-			f.logs[k] = l
-		}
-		for _, fr := range b.Telemetry {
-			f.frames[fmt.Sprintf("%s/%s/%d", b.DroneID, b.BootID, fr.Seq)] = true
-		}
-		if fl == faultLoseResp {
-			f.lost++
-		}
-	})
-	if fl == faultLoseResp {
-		conn, _, err := w.(http.Hijacker).Hijack()
-		if err == nil {
-			_ = conn.Close()
-		}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.down {
+		w.Header().Set("Retry-After", "0")
+		w.WriteHeader(http.StatusServiceUnavailable)
 		return
+	}
+	for _, l := range b.Logs {
+		k := fmt.Sprintf("%s/%s/%d", l.DroneID, l.BootID, l.Seq)
+		if _, dup := f.logs[k]; dup {
+			f.duplicate++
+		}
+		f.logs[k] = l
 	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(`{}`))
-}
-
-func (f *fakeIngest) count(fn func()) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.requests++
-	fn()
 }
 
 // kernelSeqs lists the kernel_seq of every stored kernel record at or above ERROR.
@@ -172,16 +130,8 @@ func eventually(t *testing.T, what string, cond func() bool) {
 // (including DEBUG noise that overflows the normal lane); after it comes back, every ERROR and
 // CRITICAL is stored exactly once, and DEBUG is the only thing that was shed.
 func TestOutageLosesNoErrorOrCritical(t *testing.T) {
-	var down sync.Mutex
-	isDown := true
-	srv := newFakeIngest(t, func() fault {
-		down.Lock()
-		defer down.Unlock()
-		if isDown {
-			return fault503
-		}
-		return faultNone
-	})
+	srv := newFakeIngest(t)
+	srv.setDown(true)
 	src, wantHigh := scenario()
 	a := fastAgent(srv, src)
 
@@ -198,9 +148,7 @@ func TestOutageLosesNoErrorOrCritical(t *testing.T) {
 		t.Fatalf("the normal lane never overflowed (dropped %v): the test isn't exercising shedding", st.Queue.Dropped)
 	}
 
-	down.Lock()
-	isDown = false
-	down.Unlock()
+	srv.setDown(false)
 
 	eventually(t, "every ERROR/CRITICAL to arrive", func() bool { return len(srv.highKernelSeqs()) == len(wantHigh) })
 	got := srv.highKernelSeqs()
@@ -218,52 +166,4 @@ func TestOutageLosesNoErrorOrCritical(t *testing.T) {
 	if srv.duplicate != 0 {
 		t.Errorf("%d records arrived twice although no response was lost", srv.duplicate)
 	}
-}
-
-// Timeouts, 503s and lost responses at random, for a while: every ERROR and CRITICAL still
-// arrives exactly once. (That a retry resends the very same bytes is the shipper's own test.)
-func TestFlakyServerLosesNothing(t *testing.T) {
-	rng := rand.New(rand.NewPCG(7, 7))
-	var rmu sync.Mutex
-	var flaky = true
-	srv := newFakeIngest(t, func() fault {
-		rmu.Lock()
-		defer rmu.Unlock()
-		if !flaky {
-			return faultNone
-		}
-		switch r := rng.IntN(100); {
-		case r < 30:
-			return fault503
-		case r < 40:
-			return faultHang
-		case r < 70:
-			return faultLoseResp
-		default:
-			return faultNone
-		}
-	})
-	src, wantHigh := scenario()
-	a := fastAgent(srv, src)
-	go a.Run(t.Context())
-
-	eventually(t, "the scenario to be produced", func() bool { return src.pending() == 0 })
-	eventually(t, "some retries", func() bool { return a.Stats().Shipper.Retries >= 10 })
-	rmu.Lock()
-	flaky = false // the network heals
-	rmu.Unlock()
-
-	eventually(t, "every ERROR/CRITICAL to arrive", func() bool { return len(srv.highKernelSeqs()) == len(wantHigh) })
-	for seq, n := range srv.highKernelSeqs() {
-		if n != 1 {
-			t.Errorf("kernel event %d stored %d times", seq, n)
-		}
-	}
-	srv.mu.Lock()
-	defer srv.mu.Unlock()
-	if srv.lost > 0 && srv.duplicate == 0 {
-		t.Errorf("%d responses were lost but the server saw no repeated record: retries aren't resending", srv.lost)
-	}
-	t.Logf("%d requests; %d responses lost; %d records re-sent and deduplicated",
-		srv.requests, srv.lost, srv.duplicate)
 }

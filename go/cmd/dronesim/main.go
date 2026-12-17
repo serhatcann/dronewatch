@@ -49,8 +49,9 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	if n < 1 || n > 9999 {
-		return errors.New("SIM_DRONES must be between 1 and 9999")
+	// drn-9001 and up are reserved for the seed's never-simulated, offline drones (Phase 9).
+	if n < 1 || n > 9000 {
+		return errors.New("SIM_DRONES must be between 1 and 9000")
 	}
 	mixSpec := config.String("SIM_MIX", defaultMix)
 	mix, err := sim.ParseMix(mixSpec)

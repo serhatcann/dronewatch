@@ -110,8 +110,7 @@ func (s *Shipper) Send(ctx context.Context, b *contracts.IngestBatch) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		switch {
-		case res.err == nil && !retryable(res.status):
+		if res.err == nil && !retryable(res.status) {
 			s.st.rejected.Add(1)
 			s.cfg.Log.Error("batch dropped: server rejected it", "batch_id", b.BatchID,
 				"status", res.status, "response", res.msg)

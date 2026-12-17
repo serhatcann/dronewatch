@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -98,8 +99,10 @@ func loadSettings() (settings, error) {
 	return st, nil
 }
 
-// livenessInterval is how often the monitor sweeps (§3.6).
-const livenessInterval = time.Second
+const (
+	livenessInterval = time.Second      // how often the monitor sweeps (§3.6)
+	loadReportEvery  = 10 * time.Second // how often reportLoad looks at the drop counters
+)
 
 func serve(ctx context.Context, dbURL string, log *slog.Logger) error {
 	st, err := loadSettings()
@@ -122,16 +125,17 @@ func serve(ctx context.Context, dbURL string, log *slog.Logger) error {
 		Store: db, Pub: h, Clock: clk, Log: log,
 		StartedAt: clk.Now(), OfflineAfter: st.offlineAfter, Interval: livenessInterval,
 	}
-	monitorCtx, stopMonitor := context.WithCancel(context.Background())
-	monitorDone := make(chan struct{})
-	go func() {
-		defer close(monitorDone)
-		monitor.Run(monitorCtx)
-	}()
-	defer func() { stopMonitor(); <-monitorDone }()
+	ingestHandler := ingest.NewHandler(db, h, clk, log, st.rules, st.maxInflight, st.ingestTimeout)
+
+	// The background workers stop when the server shuts down, and serve waits for them.
+	bgCtx, stopBackground := context.WithCancel(context.Background())
+	var bg sync.WaitGroup
+	bg.Go(func() { monitor.Run(bgCtx) })
+	bg.Go(func() { reportLoad(bgCtx, log, ingestHandler, h) })
+	defer func() { stopBackground(); bg.Wait() }()
 
 	mux := http.NewServeMux()
-	mux.Handle("POST /v1/ingest", ingest.NewHandler(db, h, clk, log, st.rules, st.maxInflight, st.ingestTimeout))
+	mux.Handle("POST /v1/ingest", ingestHandler)
 	mux.HandleFunc("GET /ws", h.ServeWS)
 	(&api.API{Store: db, Pub: h, Clock: clk, Log: log}).Register(mux)
 
@@ -157,8 +161,31 @@ func serve(ctx context.Context, dbURL string, log *slog.Logger) error {
 	// Stop the hub first, which closes the WebSockets (Shutdown doesn't wait for them), then let
 	// in-flight requests finish.
 	stopHub()
-	stopMonitor()
+	stopBackground()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// reportLoad logs how many ingest requests were shed with 503 and how many WebSocket events
+// were dropped, every loadReportEvery when either count has grown. Both drops are by design
+// (house rule 3), and this line is where an operator, or the load test, sees how often they
+// happen.
+func reportLoad(ctx context.Context, log *slog.Logger, ing *ingest.Handler, h *hub.Hub) {
+	t := time.NewTicker(loadReportEvery)
+	defer t.Stop()
+	var shed, dropped uint64
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		s, d := ing.Shed(), h.Dropped()
+		if s == shed && d == dropped {
+			continue
+		}
+		log.Info("load shed", "ingest_503", s-shed, "ws_events_dropped", d-dropped, "window", loadReportEvery.String())
+		shed, dropped = s, d
+	}
 }

@@ -47,7 +47,7 @@ func TestSimulatedDroneShipsBatchesTheServerAccepts(t *testing.T) {
 		DroneID: "drn-0001", BootID: bootID, FirmwareVer: firmwareVer,
 		ReportInterval: reportInterval,
 		Shipper:        shipper.Config{URL: srv.URL, Client: srv.Client()},
-	}, kbridge.NewSyntheticSource(1, 5), sim.NewDrone(42, 1, true), clk, nil)
+	}, &kernelLines{}, sim.NewDrone(42, 1, true), clk, nil)
 
 	a.Poll(clk.Now()) // starts the source's clock and samples frame 1
 	a.Flush(t.Context())
@@ -82,4 +82,19 @@ func TestSimulatedDroneShipsBatchesTheServerAccepts(t *testing.T) {
 	if len(logSeqs) == 0 {
 		t.Error("no logs were sent")
 	}
+}
+
+// kernelLines stands in for kmod: every Read returns one kernel event of each level, with
+// kernel-style messages, flow IDs and error codes.
+type kernelLines struct{ seq uint32 }
+
+func (k *kernelLines) Read(now time.Time, dst []kbridge.KEvent) int {
+	n := 0
+	for lvl := kbridge.KLvlEmerg; lvl <= kbridge.KLvlDebug && n < len(dst); lvl++ {
+		k.seq++
+		dst[n] = kbridge.KEvent{TimestampNS: uint64(now.UnixNano()), FlowID: 0xa1b2c3d4, Seq: k.seq,
+			ErrorCode: -5, Level: lvl, Message: fmt.Sprintf("esc2: overcurrent trip, retry %d", k.seq)}
+		n++
+	}
+	return n
 }

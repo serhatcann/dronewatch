@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"sync/atomic"
 	"time"
 )
 
@@ -43,11 +42,11 @@ var _ Source = (*SocketSource)(nil)
 // SocketSource is one device's events from the Socket. It implements Source.
 //
 // Its buffered channel is the whole buffer between the reader goroutine and the agent: the
-// reader never blocks on it, and an event that doesn't fit is dropped and counted. Like every
-// loss between kmod and the agent, the drop also shows up as a gap in the device's seq.
+// reader never blocks on it, and an event that doesn't fit is dropped. Like every loss between
+// kmod and the agent, the drop shows up as a gap in the device's seq, which the agent counts
+// and reports, so no separate counter is kept here.
 type SocketSource struct {
-	ch      chan KEvent
-	dropped atomic.Uint64
+	ch chan KEvent
 }
 
 // NewSocket prepares a connection to kmod at path for len(modes) devices; device n is drone
@@ -127,11 +126,9 @@ func (s *Socket) serve(ctx context.Context, conn net.Conn) error {
 		if uint64(dev) >= uint64(len(s.devs)) {
 			continue
 		}
-		src := s.devs[dev]
 		select {
-		case src.ch <- ev:
-		default:
-			src.dropped.Add(1)
+		case s.devs[dev].ch <- ev:
+		default: // the agent is behind: drop, and let the gap in seq report it
 		}
 	}
 }
@@ -185,6 +182,3 @@ func (s *SocketSource) Read(_ time.Time, dst []KEvent) int {
 	}
 	return len(dst)
 }
-
-// Dropped counts the events lost because this device's buffer was full.
-func (s *SocketSource) Dropped() uint64 { return s.dropped.Load() }
