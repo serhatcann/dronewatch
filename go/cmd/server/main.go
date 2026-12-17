@@ -4,7 +4,12 @@
 //	server seed      load demo data, then exit (Phase 9)
 //	server serve     serve agent ingest, the REST API and the WebSocket
 //
-// Environment: DATABASE_URL (required), HTTP_ADDR (default ":8080"), LOG_LEVEL.
+// Environment: DATABASE_URL (required), HTTP_ADDR (default ":8080"), LOG_LEVEL, and for serve:
+//
+//	DB_MAX_CONNS         database pool size (default 20)
+//	INGEST_MAX_INFLIGHT  ingest transactions allowed at once, below DB_MAX_CONNS (default 16)
+//	INGEST_TIMEOUT       time one ingest transaction may take (default 10s)
+//	OFFLINE_AFTER        silence after which a drone is OFFLINE, at least (default 15s)
 package main
 
 import (
@@ -23,6 +28,7 @@ import (
 	"dronewatch/internal/server/api"
 	"dronewatch/internal/server/hub"
 	"dronewatch/internal/server/ingest"
+	"dronewatch/internal/server/liveness"
 	"dronewatch/internal/server/store"
 )
 
@@ -55,8 +61,46 @@ func run(ctx context.Context, args []string, log *slog.Logger) error {
 	}
 }
 
+// settings are serve's tunables, read from the environment.
+type settings struct {
+	maxConns, maxInflight       int
+	ingestTimeout, offlineAfter time.Duration
+}
+
+func loadSettings() (settings, error) {
+	var (
+		st  settings
+		err error
+	)
+	if st.maxConns, err = config.Int("DB_MAX_CONNS", 20); err != nil {
+		return st, err
+	}
+	if st.maxInflight, err = config.Int("INGEST_MAX_INFLIGHT", 16); err != nil {
+		return st, err
+	}
+	if st.ingestTimeout, err = config.Duration("INGEST_TIMEOUT", 10*time.Second); err != nil {
+		return st, err
+	}
+	if st.offlineAfter, err = config.Duration("OFFLINE_AFTER", 15*time.Second); err != nil {
+		return st, err
+	}
+	// The slots must leave connections for the REST API, the liveness monitor and (Phase 7) the
+	// command service, or a saturated ingest would starve them.
+	if st.maxInflight < 1 || st.maxInflight >= st.maxConns {
+		return st, fmt.Errorf("INGEST_MAX_INFLIGHT (%d) must be at least 1 and below DB_MAX_CONNS (%d)", st.maxInflight, st.maxConns)
+	}
+	return st, nil
+}
+
+// livenessInterval is how often the monitor sweeps (§3.6).
+const livenessInterval = time.Second
+
 func serve(ctx context.Context, dbURL string, log *slog.Logger) error {
-	db, err := store.Open(ctx, dbURL)
+	st, err := loadSettings()
+	if err != nil {
+		return err
+	}
+	db, err := store.Open(ctx, dbURL, int32(st.maxConns))
 	if err != nil {
 		return err
 	}
@@ -67,8 +111,21 @@ func serve(ctx context.Context, dbURL string, log *slog.Logger) error {
 	defer stopHub()
 	go h.Run(hubCtx)
 
+	clk := clock.Real{}
+	monitor := &liveness.Monitor{
+		Store: db, Pub: h, Clock: clk, Log: log,
+		StartedAt: clk.Now(), OfflineAfter: st.offlineAfter, Interval: livenessInterval,
+	}
+	monitorCtx, stopMonitor := context.WithCancel(context.Background())
+	monitorDone := make(chan struct{})
+	go func() {
+		defer close(monitorDone)
+		monitor.Run(monitorCtx)
+	}()
+	defer func() { stopMonitor(); <-monitorDone }()
+
 	mux := http.NewServeMux()
-	mux.Handle("POST /v1/ingest", &ingest.Handler{Store: db, Pub: h, Clock: clock.Real{}, Log: log})
+	mux.Handle("POST /v1/ingest", ingest.NewHandler(db, h, clk, log, st.maxInflight, st.ingestTimeout))
 	mux.HandleFunc("GET /ws", h.ServeWS)
 	(&api.API{Store: db, Log: log}).Register(mux)
 
@@ -94,6 +151,7 @@ func serve(ctx context.Context, dbURL string, log *slog.Logger) error {
 	// Stop the hub first, which closes the WebSockets (Shutdown doesn't wait for them), then let
 	// in-flight requests finish.
 	stopHub()
+	stopMonitor()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)

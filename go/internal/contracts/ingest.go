@@ -8,6 +8,7 @@ const (
 	MaxDecompressedBody = 8 << 20 // bytes after gunzip (zip-bomb guard)
 	MaxLogsPerBatch     = 1000
 	MaxFramesPerBatch   = 100
+	MaxFutureSkew       = 5 * time.Minute // a ts further ahead of the server clock is rejected
 )
 
 // IngestBatch is the body of POST /v1/ingest. Every record in it shares drone_id and boot_id.
@@ -56,16 +57,17 @@ type LogRecord struct {
 	FirmwareVer string    `json:"firmware_ver"`
 }
 
-// IngestResponse is the 200 body of POST /v1/ingest.
+// IngestResponse is the 200 body of POST /v1/ingest. The counts partition the batch: every
+// frame is exactly one of accepted, duplicate or stale.
 type IngestResponse struct {
 	Telemetry TelemetryCounts `json:"telemetry"`
 	Logs      LogCounts       `json:"logs"`
 }
 
 type TelemetryCounts struct {
-	Accepted  int `json:"accepted"`
-	Duplicate int `json:"duplicate"`
-	Stale     int `json:"stale"` // always 0 until Phase 3 adds the ordering rule
+	Accepted  int `json:"accepted"`  // stored and applied to the drone's state
+	Duplicate int `json:"duplicate"` // already stored: the idempotency key matched
+	Stale     int `json:"stale"`     // stored as history, but not newer than the state (§3.6)
 }
 
 type LogCounts struct {

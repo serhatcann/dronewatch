@@ -17,9 +17,15 @@ type Store struct {
 	pool *pgxpool.Pool
 }
 
-// Open creates a connection pool; it connects lazily, so call Ping to check the database.
-func Open(ctx context.Context, url string) (*Store, error) {
-	pool, err := pgxpool.New(ctx, url)
+// Open creates a connection pool of at most maxConns connections; it connects lazily, so call
+// Ping to check the database.
+func Open(ctx context.Context, url string, maxConns int32) (*Store, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("parse database url: %w", err)
+	}
+	cfg.MaxConns = maxConns
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("create pool: %w", err)
 	}
@@ -32,47 +38,160 @@ func (s *Store) Close() { s.pool.Close() }
 
 // IngestResult is what one ingest transaction did.
 type IngestResult struct {
-	BootID    string
-	Response  contracts.IngestResponse
-	NewLogs   []contracts.LogRecord      // rows actually inserted; duplicates are left out
-	NewFrames []contracts.TelemetryFrame // likewise
-	Drone     contracts.DroneView        // the drone after the transaction
+	Response contracts.IngestResponse
+	NewLogs  []contracts.LogRecord // rows actually inserted; duplicates are left out
+	// Drone is the drone's state after the transaction, or nil if the batch changed nothing a
+	// client can see (a duplicate or stale batch from a drone that was already ONLINE).
+	Drone *contracts.DroneView
 }
 
-// Ingest stores one batch in a single transaction: register the drone, insert its records
-// (skipping ones already stored), copy the newest new frame into drone_state, and read the
-// drone back. Phase 3 adds the §3.6 ordering rule; until then the batch's newest frame wins.
+// Ingest stores one batch in a single transaction (§3.2, Phase 3 steps 0–4):
+//
+//  0. register the drone if it is new, then lock its drone_state row. Concurrent batches for
+//     one drone queue up on this lock and apply one after another; other drones don't wait.
+//  1. insert the logs, skipping those already stored (the idempotency key is the primary key);
+//  2. insert the telemetry the same way, which yields the frames that are new;
+//  3. run state.Apply on the new frames: only a frame newer than the state may change it;
+//  4. write drone_state: the drone is ONLINE and was seen at receivedAt.
+//
+// The caller publishes the result after the commit, so a rolled-back batch is never announced.
 func (s *Store) Ingest(ctx context.Context, b *contracts.IngestBatch, receivedAt time.Time) (IngestResult, error) {
-	res := IngestResult{BootID: b.BootID}
+	var res IngestResult
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO drones (id, name) VALUES ($1, $1) ON CONFLICT (id) DO NOTHING`, b.DroneID)
-		if err != nil {
-			return fmt.Errorf("register drone: %w", err)
-		}
-		if res.NewLogs, res.NewFrames, err = insertRecords(ctx, tx, b, receivedAt); err != nil {
-			return err
-		}
-		if err := upsertState(ctx, tx, b, newest(res.NewFrames), receivedAt); err != nil {
-			return err
-		}
-		views, err := droneViews(ctx, tx, b.DroneID)
+		cur, err := lockDrone(ctx, tx, b.DroneID)
 		if err != nil {
 			return err
 		}
-		res.Drone = views[0]
+		newLogs, newFrames, err := insertRecords(ctx, tx, b, receivedAt)
+		if err != nil {
+			return err
+		}
+		applied := state.Apply(cur.last, b.BootID, newFrames)
+		changed := applied.Applied > 0 || cur.connectivity != contracts.Online
+		if err := writeState(ctx, tx, b, applied, changed, receivedAt); err != nil {
+			return err
+		}
+		if changed {
+			views, err := droneViews(ctx, tx, []string{b.DroneID})
+			if err != nil {
+				return err
+			}
+			res.Drone = &views[0]
+		}
+		res.NewLogs = newLogs
+		res.Response = contracts.IngestResponse{
+			Telemetry: contracts.TelemetryCounts{
+				Accepted: applied.Applied, Stale: applied.Stale, Duplicate: len(b.Telemetry) - len(newFrames),
+			},
+			Logs: contracts.LogCounts{Accepted: len(newLogs), Duplicate: len(b.Logs) - len(newLogs)},
+		}
 		return nil
 	})
 	if err != nil {
 		return IngestResult{}, fmt.Errorf("ingest %s: %w", b.DroneID, err)
 	}
-	res.Response.Telemetry = contracts.TelemetryCounts{Accepted: len(res.NewFrames), Duplicate: len(b.Telemetry) - len(res.NewFrames)}
-	res.Response.Logs = contracts.LogCounts{Accepted: len(res.NewLogs), Duplicate: len(b.Logs) - len(res.NewLogs)}
 	return res, nil
+}
+
+// lockedDrone is a drone's state as read under its row lock.
+type lockedDrone struct {
+	connectivity contracts.Connectivity
+	last         *state.Last // nil until the drone has had a frame applied
+}
+
+// lockDrone registers the drone if it is new, then locks its drone_state row until the
+// transaction ends. A new drone starts OFFLINE with no frames, so its first batch flips it
+// ONLINE like any other reconnect. The three statements share one round trip.
+func lockDrone(ctx context.Context, tx pgx.Tx, id string) (lockedDrone, error) {
+	batch := &pgx.Batch{}
+	batch.Queue(`INSERT INTO drones (id, name) VALUES ($1, $1) ON CONFLICT (id) DO NOTHING`, id)
+	batch.Queue(`INSERT INTO drone_state (drone_id, connectivity) VALUES ($1, 'OFFLINE') ON CONFLICT (drone_id) DO NOTHING`, id)
+	batch.Queue(`SELECT connectivity, last_boot_id::text, last_seq, last_ts FROM drone_state WHERE drone_id = $1 FOR UPDATE`, id)
+	results := tx.SendBatch(ctx, batch)
+	defer func() { _ = results.Close() }()
+
+	for range 2 {
+		if _, err := results.Exec(); err != nil {
+			return lockedDrone{}, fmt.Errorf("register drone: %w", err)
+		}
+	}
+	var (
+		d    lockedDrone
+		boot *string
+		seq  *int64
+		ts   *time.Time
+	)
+	if err := results.QueryRow().Scan(&d.connectivity, &boot, &seq, &ts); err != nil {
+		return lockedDrone{}, fmt.Errorf("lock drone state: %w", err)
+	}
+	if boot != nil && seq != nil && ts != nil { // written together, so all three are set or none
+		d.last = &state.Last{BootID: *boot, Seq: uint64(*seq), TS: *ts}
+	}
+	return d, nil
+}
+
+// writeState marks the drone ONLINE and seen at receivedAt. When a frame was applied it also
+// copies the newest one into the state. version goes up only if something a client can see
+// changed (a new state, or OFFLINE → ONLINE); a duplicate batch just refreshes last_seen_at.
+func writeState(ctx context.Context, tx pgx.Tx, b *contracts.IngestBatch, r state.Result, changed bool, receivedAt time.Time) error {
+	bump := 0
+	if changed {
+		bump = 1
+	}
+	f := r.Newest
+	if f == nil {
+		_, err := tx.Exec(ctx, `
+			UPDATE drone_state SET connectivity = 'ONLINE', last_seen_at = $2, updated_at = $2, version = version + $3
+			WHERE drone_id = $1`, b.DroneID, receivedAt, bump)
+		if err != nil {
+			return fmt.Errorf("update drone_state: %w", err)
+		}
+		return nil
+	}
+	_, err := tx.Exec(ctx, `
+		UPDATE drone_state SET connectivity = 'ONLINE', last_seen_at = $2, updated_at = $2, version = version + $3,
+			op_status = $4, last_boot_id = $5, last_seq = $6, last_ts = $7,
+			lat = $8, lon = $9, alt_m = $10, battery_pct = $11, signal_dbm = $12, motor_temp_c = $13,
+			reporting_interval_ms = $14
+		WHERE drone_id = $1`,
+		b.DroneID, receivedAt, bump,
+		string(f.OpStatus), b.BootID, int64(f.Seq), f.TS,
+		f.Lat, f.Lon, f.AltM, f.BatteryPct, f.SignalDBM, f.MotorTempC, f.ReportingIntervalMS)
+	if err != nil {
+		return fmt.Errorf("update drone_state: %w", err)
+	}
+	return nil
+}
+
+// MarkOffline flips to OFFLINE every ONLINE drone that has been silent for longer than
+// max(offlineAfter, 3 × its reporting interval) and returns them (§3.6). Silence is counted from
+// the later of the drone's last ingest and serverStart, so after a server outage no drone is
+// declared dead before it has had a full window to report. The predicate is evaluated under the
+// row lock: an ingest that is refreshing last_seen_at wins, and the drone stays ONLINE.
+func (s *Store) MarkOffline(ctx context.Context, now, serverStart time.Time, offlineAfter time.Duration) ([]contracts.DroneView, error) {
+	rows, err := s.pool.Query(ctx, `
+		UPDATE drone_state SET connectivity = 'OFFLINE', version = version + 1, updated_at = $1::timestamptz
+		WHERE connectivity = 'ONLINE'
+		  AND GREATEST(last_seen_at, $2::timestamptz) < $1::timestamptz - GREATEST(
+		        $3::float8 * interval '1 second',
+		        3 * COALESCE(reporting_interval_ms, 0) * interval '1 millisecond')
+		RETURNING drone_id`, now, serverStart, offlineAfter.Seconds())
+	if err != nil {
+		return nil, fmt.Errorf("mark offline: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("mark offline: %w", err)
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	return droneViews(ctx, s.pool, ids)
 }
 
 // ListDrones returns every drone, ordered by ID.
 func (s *Store) ListDrones(ctx context.Context) ([]contracts.DroneView, error) {
-	return droneViews(ctx, s.pool, "")
+	return droneViews(ctx, s.pool, nil)
 }
 
 // insertRecords sends every insert in one round trip (a pgx.Batch). ON CONFLICT DO NOTHING
@@ -132,49 +251,13 @@ func insertRecords(ctx context.Context, tx pgx.Tx, b *contracts.IngestBatch, rec
 	return logs, frames, nil
 }
 
-func newest(frames []contracts.TelemetryFrame) *contracts.TelemetryFrame {
-	var n *contracts.TelemetryFrame
-	for i := range frames {
-		if n == nil || frames[i].Seq > n.Seq {
-			n = &frames[i]
-		}
-	}
-	return n
-}
-
-// upsertState marks the drone ONLINE and copies frame f into its current state. Without a new
-// frame (a fully duplicate batch) there is nothing to change.
-func upsertState(ctx context.Context, tx pgx.Tx, b *contracts.IngestBatch, f *contracts.TelemetryFrame, receivedAt time.Time) error {
-	if f == nil {
-		return nil
-	}
-	_, err := tx.Exec(ctx, `
-		INSERT INTO drone_state AS s (drone_id, connectivity, op_status, last_boot_id, last_seq, last_ts,
-		                              last_seen_at, lat, lon, alt_m, battery_pct, signal_dbm, motor_temp_c,
-		                              reporting_interval_ms, version, updated_at)
-		VALUES ($1, 'ONLINE', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 1, $6)
-		ON CONFLICT (drone_id) DO UPDATE SET
-			connectivity = 'ONLINE', op_status = EXCLUDED.op_status,
-			last_boot_id = EXCLUDED.last_boot_id, last_seq = EXCLUDED.last_seq, last_ts = EXCLUDED.last_ts,
-			last_seen_at = EXCLUDED.last_seen_at, lat = EXCLUDED.lat, lon = EXCLUDED.lon,
-			alt_m = EXCLUDED.alt_m, battery_pct = EXCLUDED.battery_pct, signal_dbm = EXCLUDED.signal_dbm,
-			motor_temp_c = EXCLUDED.motor_temp_c, reporting_interval_ms = EXCLUDED.reporting_interval_ms,
-			version = s.version + 1, updated_at = EXCLUDED.updated_at`,
-		b.DroneID, string(f.OpStatus), b.BootID, int64(f.Seq), f.TS, receivedAt,
-		f.Lat, f.Lon, f.AltM, f.BatteryPct, f.SignalDBM, f.MotorTempC, f.ReportingIntervalMS)
-	if err != nil {
-		return fmt.Errorf("upsert drone_state: %w", err)
-	}
-	return nil
-}
-
 // querier is what pgxpool.Pool and pgx.Tx have in common.
 type querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
-// droneViews reads drones with their state and open-alert count; id "" means all drones.
-func droneViews(ctx context.Context, q querier, id string) ([]contracts.DroneView, error) {
+// droneViews reads drones with their state and open-alert count; nil ids means all drones.
+func droneViews(ctx context.Context, q querier, ids []string) ([]contracts.DroneView, error) {
 	rows, err := q.Query(ctx, `
 		SELECT d.id, d.name, COALESCE(d.firmware_ver, ''), COALESCE(s.connectivity, 'OFFLINE'), s.op_status,
 		       s.lat, s.lon, s.alt_m, s.battery_pct, s.signal_dbm, s.motor_temp_c, s.reporting_interval_ms,
@@ -182,8 +265,8 @@ func droneViews(ctx context.Context, q querier, id string) ([]contracts.DroneVie
 		       (SELECT count(*) FROM alerts a WHERE a.drone_id = d.id AND a.status <> 'RESOLVED')
 		FROM drones d
 		LEFT JOIN drone_state s ON s.drone_id = d.id
-		WHERE $1 = '' OR d.id = $1
-		ORDER BY d.id`, id)
+		WHERE $1::text[] IS NULL OR d.id = ANY($1)
+		ORDER BY d.id`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("query drones: %w", err)
 	}

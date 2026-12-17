@@ -52,6 +52,10 @@ services:
       DATABASE_URL: *database-url
       HTTP_ADDR: ":8080"
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      OFFLINE_AFTER: ${OFFLINE_AFTER:-15s}
+      DB_MAX_CONNS: ${DB_MAX_CONNS:-20}
+      INGEST_MAX_INFLIGHT: ${INGEST_MAX_INFLIGHT:-16}
+      INGEST_TIMEOUT: ${INGEST_TIMEOUT:-10s}
     depends_on:
       postgres:
         condition: service_healthy

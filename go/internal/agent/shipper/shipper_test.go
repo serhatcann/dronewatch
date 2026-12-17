@@ -140,7 +140,7 @@ func TestEncodeRoundTrip(t *testing.T) {
 	// And the server's own decoder accepts it, as a gzip request.
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/ingest", bytes.NewReader(body))
 	r.Header.Set("Content-Encoding", "gzip")
-	if _, rerr := ingest.Decode(httptest.NewRecorder(), r); rerr != nil {
+	if _, rerr := ingest.Decode(httptest.NewRecorder(), r, want.SentAt); rerr != nil {
 		t.Fatalf("server rejected the encoded batch: %v", rerr)
 	}
 }

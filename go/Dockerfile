@@ -2,7 +2,9 @@
 #
 # One module, several targets:
 #   server, dronesim   runtime images used by docker-compose.yml
-#   test               `make test-go`: go vet and go test -race (never cached by the Makefile)
+#   test               `make test-go`: go vet and go test -race, run by scripts/test-go.sh against
+#                      a throwaway PostgreSQL (`docker build` can't reach one, so this stage is an
+#                      image whose default command runs the suite)
 #   lint               `make lint`: golangci-lint
 
 FROM golang:1.27.5-trixie AS base
@@ -18,8 +20,8 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 # The race detector needs cgo; the golang image ships gcc.
 FROM base AS test
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=1 go vet ./... && CGO_ENABLED=1 go test -race -count=1 ./...
+ENV CGO_ENABLED=1
+CMD ["sh", "-c", "go vet ./... && go test -race -count=1 ./..."]
 
 FROM base AS lint
 COPY --from=golangci/golangci-lint:v2.16.0 /usr/bin/golangci-lint /usr/local/bin/golangci-lint

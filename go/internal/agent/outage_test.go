@@ -75,7 +75,7 @@ func (f *fakeIngest) handle(w http.ResponseWriter, r *http.Request) {
 
 	var raw teeBuffer
 	r.Body = io.NopCloser(io.TeeReader(r.Body, &raw))
-	b, rerr := ingest.Decode(w, r) // the server's real decoder and validator
+	b, rerr := ingest.Decode(w, r, time.Now()) // the server's real decoder and validator
 	if rerr != nil {
 		http.Error(w, rerr.Msg, rerr.Status)
 		return

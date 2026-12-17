@@ -37,8 +37,8 @@ test: test-c test-go test-web ## Run every test suite in Docker
 test-c: ## C tests for kmod, with sanitizers
 	@$(call when,kmod/Dockerfile,4,$(DOCKER_TEST) kmod)
 
-test-go: ## Go tests with the race detector
-	@$(call when,go/Dockerfile,1,$(DOCKER_TEST) go)
+test-go: ## Go tests with the race detector, against a throwaway PostgreSQL
+	@$(call when,go/Dockerfile,1,bash scripts/test-go.sh)
 
 test-web: ## Web typecheck and unit tests
 	@$(call when,web/Dockerfile,1,$(DOCKER_TEST) web)

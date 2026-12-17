@@ -25,8 +25,9 @@ func TestSimulatedDroneShipsBatchesTheServerAccepts(t *testing.T) {
 		mu      sync.Mutex
 		batches []*contracts.IngestBatch
 	)
+	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC) // the fake clock's time, and the decoder's "now"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, rerr := ingest.Decode(w, r)
+		b, rerr := ingest.Decode(w, r, now)
 		if rerr != nil {
 			t.Errorf("server rejected the simulator's batch: %v", rerr)
 			http.Error(w, rerr.Msg, rerr.Status)
@@ -39,7 +40,6 @@ func TestSimulatedDroneShipsBatchesTheServerAccepts(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
 	clk := clock.NewFake(now)
 	a := agent.New(agent.Config{
 		DroneID: "drn-0001", BootID: uuid.Must(uuid.NewV7()).String(), FirmwareVer: firmwareVer,

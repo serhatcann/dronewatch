@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"strconv"
+	"time"
 )
 
 // String returns the variable, or def when it is unset or empty.
@@ -28,6 +29,19 @@ func Int(key string, def int) (int, error) {
 		return 0, fmt.Errorf("%s: %q is not an integer", key, v)
 	}
 	return n, nil
+}
+
+// Duration returns the variable as a duration such as "15s", or def when it is unset or empty.
+func Duration(key string, def time.Duration) (time.Duration, error) {
+	v := os.Getenv(key)
+	if v == "" {
+		return def, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("%s: %q is not a positive duration", key, v)
+	}
+	return d, nil
 }
 
 // Logger returns a JSON logger at LOG_LEVEL (debug, info, warn or error; default info).

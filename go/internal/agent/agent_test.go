@@ -165,7 +165,7 @@ func TestAssembledBatchesPassServerValidation(t *testing.T) {
 		}
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/ingest", bytes.NewReader(body))
 		r.Header.Set("Content-Encoding", "gzip")
-		got, rerr := ingest.Decode(httptest.NewRecorder(), r)
+		got, rerr := ingest.Decode(httptest.NewRecorder(), r, t0)
 		if rerr != nil {
 			t.Fatalf("tick %d: server rejected the batch: %v", tick, rerr)
 		}
