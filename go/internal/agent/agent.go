@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -33,12 +34,16 @@ type Config struct {
 	BootID      string // a fresh UUID on every start: a new run restarts the seq counters
 	FirmwareVer string
 
-	ReportInterval time.Duration // how often telemetry is sampled; default 2 s
+	ReportInterval time.Duration // how often telemetry is sampled at start; default 2 s. A command can change it
 	PollEvery      time.Duration // how often kernel events are read; default 250 ms
 	FlushEvery     time.Duration // how often a batch is sent when nothing is backlogged; default 1 s
 
 	Queue   queue.Config   // default: high lane 512, normal lane 256
 	Shipper shipper.Config // transport settings; Log is filled in by the agent
+
+	// CommandsURL is the server's GET /v1/agent/commands endpoint; acks go to
+	// {CommandsURL}/{id}/ack. Empty means the agent takes no commands.
+	CommandsURL string
 }
 
 func (c *Config) setDefaults() {
@@ -71,16 +76,22 @@ type Agent struct {
 	ship *shipper.Shipper
 	log  *slog.Logger
 
+	interval atomic.Int64 // telemetry interval in ns: set by a command, read by the polling goroutine
+
 	// Owned by the polling goroutine.
 	events   []kbridge.KEvent
 	lastKSeq uint32 // kernel seq of the last event read; 0 before the first
 	telSeq   uint64
 	lastTel  time.Time
+	lastIv   time.Duration // the interval lastTel was sampled under
 
 	// Owned by the flushing goroutine.
 	lastDropReport time.Time
 	reported       dropCounts
 	newestSent     uint64 // seq of the newest frame put in a batch so far
+
+	// Owned by the command goroutine.
+	recent recentCommands
 }
 
 // dropCounts is what the drop report compares against: cumulative counts at the last report.
@@ -103,6 +114,7 @@ func New(cfg Config, src kbridge.Source, env Env, clk clock.Clock, base *slog.Lo
 		tel:    queue.NewTelemetryBuffer(telemetryCap),
 		events: make([]kbridge.KEvent, eventsPerPoll),
 	}
+	a.interval.Store(int64(cfg.ReportInterval))
 	var next slog.Handler // the process logger needs the drone's id; shipped records carry it already
 	if base != nil {
 		next = base.Handler().WithAttrs([]slog.Attr{slog.String("drone_id", cfg.DroneID)})
@@ -121,9 +133,13 @@ func New(cfg Config, src kbridge.Source, env Env, clk clock.Clock, base *slog.Lo
 func (a *Agent) Logger() *slog.Logger { return a.log }
 
 // Run drives the agent until ctx ends: one goroutine polls kernel events and samples telemetry,
-// and this one flushes batches. Whatever is still queued at shutdown is discarded.
+// one long-polls for commands and executes them (if CommandsURL is set), and this one flushes
+// batches. Whatever is still queued at shutdown is discarded.
 func (a *Agent) Run(ctx context.Context) {
 	var wg sync.WaitGroup
+	if a.cfg.CommandsURL != "" {
+		wg.Go(func() { a.runCommands(ctx) })
+	}
 	wg.Go(func() {
 		tick := time.NewTicker(a.cfg.PollEvery)
 		defer tick.Stop()
@@ -152,7 +168,7 @@ loop:
 }
 
 // Poll reads the waiting kernel events, enriches them into the queue, and samples telemetry
-// when it is due. It never blocks. Call it from one goroutine.
+// when it is due or its interval has just changed. It never blocks. Call it from one goroutine.
 //
 // The kernel numbers each device's events, so a jump in seq means events were lost on the way:
 // kmod's socket buffer was full, the source's buffer was full, or the connection was down. Poll
@@ -176,11 +192,15 @@ func (a *Agent) Poll(now time.Time) {
 	if lost > 0 {
 		a.log.Warn(fmt.Sprintf("kernel events lost: %d", lost))
 	}
-	if a.lastTel.IsZero() || now.Sub(a.lastTel) >= a.cfg.ReportInterval {
-		a.lastTel = now
+	// A new interval takes effect at once, with a frame that announces it: the server sizes the
+	// drone's offline window from the latest frame's interval, so a longer one must reach the
+	// server before the old window runs out.
+	iv := time.Duration(a.interval.Load())
+	if a.lastTel.IsZero() || iv != a.lastIv || now.Sub(a.lastTel) >= iv {
+		a.lastTel, a.lastIv = now, iv
 		a.telSeq++
 		f := a.env.Telemetry(now)
-		f.Seq, f.TS, f.ReportingIntervalMS = a.telSeq, now.UTC(), int(a.cfg.ReportInterval/time.Millisecond)
+		f.Seq, f.TS, f.ReportingIntervalMS = a.telSeq, now.UTC(), int(iv/time.Millisecond)
 		a.tel.Push(f)
 	}
 }

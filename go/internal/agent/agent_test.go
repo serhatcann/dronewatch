@@ -57,6 +57,7 @@ func (s *scriptedSource) pending() int {
 
 type fakeEnv struct{}
 
+func (fakeEnv) ReturnToBase() error          { return nil }
 func (fakeEnv) Location() contracts.Location { return contracts.Location{Lat: 52.3, Lon: 4.8} }
 func (fakeEnv) Telemetry(time.Time) contracts.TelemetryFrame {
 	return contracts.TelemetryFrame{

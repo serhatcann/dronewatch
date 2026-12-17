@@ -5,6 +5,8 @@
 //	agent's slog ──► Enricher ─►  (2 lanes)    ├─► assemble batch ────►┤
 //	Env.Telemetry ─► queue.TelemetryBuffer ────┘   (newest first)      └─► POST /v1/ingest
 //
+//	GET /v1/agent/commands (long-poll) ─► ack DELIVERED ─► execute ─► ack COMPLETED or FAILED
+//
 // Producers never block and never allocate in the queues. Whatever doesn't fit is dropped by
 // priority and counted.
 package agent
@@ -15,12 +17,15 @@ import (
 	"dronewatch/internal/contracts"
 )
 
-// Env is what the agent asks the drone about itself: where it is, and what its sensors read.
-// The simulator implements it. Methods are called from several goroutines, so implementations
-// must be safe for concurrent use.
+// Env is the drone the agent runs on: where it is, what its sensors read, and the one maneuver
+// an operator can order. The simulator implements it. Methods are called from several
+// goroutines, so implementations must be safe for concurrent use.
 type Env interface {
 	// Location is the drone's current position, copied into every log line.
 	Location() contracts.Location
 	// Telemetry samples the sensors. The agent overwrites Seq, TS and ReportingIntervalMS.
 	Telemetry(now time.Time) contracts.TelemetryFrame
+	// ReturnToBase starts a flight home, after which the drone charges. It fails when the drone
+	// can't, for example because it is already charging at its base.
+	ReturnToBase() error
 }

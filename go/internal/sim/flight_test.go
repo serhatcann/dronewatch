@@ -90,3 +90,31 @@ func TestAnomalousDroneOverheatsAndRecovers(t *testing.T) {
 		}
 	}
 }
+
+// Return to base: RETURNING_TO_BASE for the short flight home, then CHARGING. A drone that is
+// already charging can't return, and says so.
+func TestReturnToBaseFliesHomeThenCharges(t *testing.T) {
+	d := NewDrone(42, 1, false)
+	if f := d.Telemetry(t0); f.OpStatus != contracts.OpInFlight {
+		t.Fatalf("drone starts %s; want IN_FLIGHT", f.OpStatus)
+	}
+	if err := d.ReturnToBase(); err != nil {
+		t.Fatalf("ReturnToBase in flight: %v", err)
+	}
+	counts := map[contracts.OpStatus]int{}
+	var last contracts.OpStatus
+	for _, f := range fly(d, 30*time.Second)[1:] { // fly's first frame is t0 again: no time passes
+		counts[f.OpStatus]++
+		if last == contracts.OpCharging && f.OpStatus != contracts.OpCharging {
+			t.Fatalf("went %s after charging; want it to stay on the charger", f.OpStatus)
+		}
+		last = f.OpStatus
+	}
+	// 20 s home at one frame per 2 s: the frames at 2 … 18 s are on the way, then it charges.
+	if counts[contracts.OpReturningToBase] != 9 || last != contracts.OpCharging {
+		t.Errorf("statuses %v, ending %s; want 9 frames RETURNING_TO_BASE, then CHARGING", counts, last)
+	}
+	if err := d.ReturnToBase(); err == nil {
+		t.Error("ReturnToBase while charging succeeded; want an error")
+	}
+}

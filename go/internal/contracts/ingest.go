@@ -11,6 +11,25 @@ const (
 	MaxFutureSkew       = 5 * time.Minute // a ts further ahead of the server clock is rejected
 )
 
+// MaxDroneIDLen bounds a drone ID; see ValidDroneID.
+const MaxDroneIDLen = 64
+
+// ValidDroneID reports whether id can name a drone: 1 to MaxDroneIDLen characters from
+// [A-Za-z0-9._-], such as drn-0042.
+func ValidDroneID(id string) bool {
+	if id == "" || len(id) > MaxDroneIDLen {
+		return false
+	}
+	for _, c := range id {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '_', c == '-':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // IngestBatch is the body of POST /v1/ingest. Every record in it shares drone_id and boot_id.
 type IngestBatch struct {
 	BatchID   string           `json:"batch_id"`

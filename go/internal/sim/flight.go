@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"errors"
 	"math"
 	"math/rand/v2"
 	"sync"
@@ -15,6 +16,8 @@ const (
 	drainPerSec  = 0.05 // battery % per second in flight: from 100 % to returnAtPct in about 23 min
 	chargePerSec = 0.5  // battery % per second on the charger: back to full in about 2.5 min
 	returnAtPct  = 30.0
+	returnSecs   = 20.0 // a commanded return to base: this long a flight home, then the drone charges
+	returnAltM   = 60.0
 
 	flightTempC   = 50.0
 	groundTempC   = 30.0
@@ -27,7 +30,9 @@ const (
 
 // Drone is one simulated drone at its base. It flies until its battery runs low, charges, and
 // flies again. An anomalous drone's motor also overheats now and then: its temperature climbs to
-// about 95 °C and falls back, which opens a HIGH_MOTOR_TEMP alert that then resolves.
+// about 95 °C and falls back, which opens a HIGH_MOTOR_TEMP alert that then resolves. An
+// operator can order it home (ReturnToBase): it reports RETURNING_TO_BASE for a short flight,
+// then charges.
 //
 // The model advances only when Telemetry is called, by the time since the previous call. Given
 // the same seed, index and call times, it returns the same frames. It implements agent.Env and
@@ -38,10 +43,11 @@ type Drone struct {
 	anomalous bool
 	home      contracts.Location
 
-	last     time.Time // when Telemetry last advanced the model
-	clock    float64   // seconds into the overheat cycle
-	charging bool
-	battery  float64
+	last       time.Time // when Telemetry last advanced the model
+	clock      float64   // seconds into the overheat cycle
+	charging   bool
+	returnLeft float64 // seconds of a commanded flight home still to go; 0 when not returning
+	battery    float64
 }
 
 // NewDrone builds drone index of the fleet, deterministically from seed and index. Bases are
@@ -79,20 +85,42 @@ func (d *Drone) Telemetry(now time.Time) contracts.TelemetryFrame {
 		BatteryPct: math.Round(d.battery*10) / 10,
 		SignalDBM:  -65 + d.rng.IntN(7) - 3,
 	}
-	if d.charging {
+	switch {
+	case d.charging:
 		f.AltM, f.OpStatus = 0, contracts.OpCharging
+	case d.returnLeft > 0:
+		f.AltM, f.OpStatus = returnAltM, contracts.OpReturningToBase
 	}
 	f.MotorTempC = math.Round((d.motorTemp()+0.5*d.rng.NormFloat64())*10) / 10
 	return f
 }
 
+// ReturnToBase starts a flight home of returnSecs, after which the drone charges. A drone that
+// is already returning keeps going; one that is charging is already home, and that is an error.
+func (d *Drone) ReturnToBase() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.charging {
+		return errors.New("already at base, charging")
+	}
+	if d.returnLeft == 0 {
+		d.returnLeft = returnSecs
+	}
+	return nil
+}
+
 // step advances the model by dt seconds.
 func (d *Drone) step(dt float64) {
 	d.clock = math.Mod(d.clock+dt, overheatEvery)
-	if d.charging {
+	switch {
+	case d.charging:
 		d.battery = min(100, d.battery+chargePerSec*dt)
 		d.charging = d.battery < 100
-	} else {
+	case d.returnLeft > 0:
+		d.battery = max(0, d.battery-drainPerSec*dt)
+		d.returnLeft = max(0, d.returnLeft-dt)
+		d.charging = d.returnLeft == 0
+	default:
 		d.battery = max(0, d.battery-drainPerSec*dt)
 		d.charging = d.battery <= returnAtPct
 	}

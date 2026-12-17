@@ -10,6 +10,8 @@
 //	INGEST_MAX_INFLIGHT  ingest transactions allowed at once, below DB_MAX_CONNS (default 16)
 //	INGEST_TIMEOUT       time one ingest transaction may take (default 10s)
 //	OFFLINE_AFTER        silence after which a drone is OFFLINE, at least (default 15s)
+//	DELIVER_TIMEOUT      time a new command has to reach its drone (default 30s)
+//	EXEC_TIMEOUT         time a delivered command has to report a result (default 30s)
 //	ALERT_*              alert thresholds (§3.6); see .env.example
 package main
 
@@ -29,6 +31,7 @@ import (
 	"dronewatch/internal/platform/config"
 	"dronewatch/internal/server/alerts"
 	"dronewatch/internal/server/api"
+	"dronewatch/internal/server/commands"
 	"dronewatch/internal/server/hub"
 	"dronewatch/internal/server/ingest"
 	"dronewatch/internal/server/liveness"
@@ -68,6 +71,7 @@ func run(ctx context.Context, args []string, log *slog.Logger) error {
 type settings struct {
 	maxConns, maxInflight       int
 	ingestTimeout, offlineAfter time.Duration
+	deliverTimeout, execTimeout time.Duration
 	rules                       []alerts.Rule
 }
 
@@ -88,6 +92,12 @@ func loadSettings() (settings, error) {
 	if st.offlineAfter, err = config.Duration("OFFLINE_AFTER", 15*time.Second); err != nil {
 		return st, err
 	}
+	if st.deliverTimeout, err = config.Duration("DELIVER_TIMEOUT", 30*time.Second); err != nil {
+		return st, err
+	}
+	if st.execTimeout, err = config.Duration("EXEC_TIMEOUT", 30*time.Second); err != nil {
+		return st, err
+	}
 	if st.rules, err = alerts.RulesFromEnv(); err != nil {
 		return st, err
 	}
@@ -101,6 +111,7 @@ func loadSettings() (settings, error) {
 
 const (
 	livenessInterval = time.Second      // how often the monitor sweeps (§3.6)
+	commandSweep     = time.Second      // how often expired commands are timed out (§3.6)
 	loadReportEvery  = 10 * time.Second // how often reportLoad looks at the drop counters
 )
 
@@ -125,19 +136,24 @@ func serve(ctx context.Context, dbURL string, log *slog.Logger) error {
 		Store: db, Pub: h, Clock: clk, Log: log,
 		StartedAt: clk.Now(), OfflineAfter: st.offlineAfter, Interval: livenessInterval,
 	}
+	sweeper := &commands.Sweeper{Store: db, Pub: h, Clock: clk, Log: log, Interval: commandSweep}
 	ingestHandler := ingest.NewHandler(db, h, clk, log, st.rules, st.maxInflight, st.ingestTimeout)
 
 	// The background workers stop when the server shuts down, and serve waits for them.
 	bgCtx, stopBackground := context.WithCancel(context.Background())
 	var bg sync.WaitGroup
 	bg.Go(func() { monitor.Run(bgCtx) })
+	bg.Go(func() { sweeper.Run(bgCtx) })
 	bg.Go(func() { reportLoad(bgCtx, log, ingestHandler, h) })
 	defer func() { stopBackground(); bg.Wait() }()
 
 	mux := http.NewServeMux()
 	mux.Handle("POST /v1/ingest", ingestHandler)
 	mux.HandleFunc("GET /ws", h.ServeWS)
-	(&api.API{Store: db, Pub: h, Clock: clk, Log: log}).Register(mux)
+	(&api.API{
+		Store: db, Pub: h, Clock: clk, Log: log,
+		DeliverTimeout: st.deliverTimeout, ExecTimeout: st.execTimeout, Stopping: bgCtx.Done(),
+	}).Register(mux)
 
 	srv := &http.Server{
 		Addr:              config.String("HTTP_ADDR", ":8080"),
@@ -158,8 +174,9 @@ func serve(ctx context.Context, dbURL string, log *slog.Logger) error {
 	case <-ctx.Done():
 	}
 
-	// Stop the hub first, which closes the WebSockets (Shutdown doesn't wait for them), then let
-	// in-flight requests finish.
+	// Stop the hub first, which closes the WebSockets (Shutdown doesn't wait for them). Stopping
+	// the background workers also answers the open command long-polls. Then let in-flight
+	// requests finish.
 	stopHub()
 	stopBackground()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

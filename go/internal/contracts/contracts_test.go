@@ -39,3 +39,35 @@ func TestIngestBatchMatchesContractExample(t *testing.T) {
 		t.Errorf("log record = %+v", l)
 	}
 }
+
+// The command examples of §3.2 and §3.3 decode strictly into their Go types.
+func TestCommandTypesMatchContractExamples(t *testing.T) {
+	strict := func(example string, v any) {
+		t.Helper()
+		dec := json.NewDecoder(bytes.NewReader([]byte(example)))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(v); err != nil {
+			t.Errorf("%s doesn't decode strictly: %v", example, err)
+		}
+	}
+	var create CreateCommandRequest
+	strict(`{"type":"SET_REPORTING_INTERVAL","params":{"interval_s":5}}`, &create)
+	var p SetReportingIntervalParams
+	strict(string(create.Params), &p)
+	if create.Type != CommandSetReportingInterval || p.IntervalS == nil || *p.IntervalS != 5 {
+		t.Errorf("create request = %+v, params %+v", create, p)
+	}
+
+	var ack CommandAck
+	strict(`{"status":"DELIVERED","error":null,"ts":"2026-12-16T10:00:02.120Z"}`, &ack)
+	if ack.Status != CommandDelivered || ack.Error != nil || ack.TS.IsZero() {
+		t.Errorf("ack = %+v", ack)
+	}
+
+	var list AgentCommandList
+	strict(`{"commands":[{"id":"0193e0a4-0000-7000-8000-0000000000c1","type":"RETURN_TO_BASE","params":{},
+		"created_at":"2026-12-16T10:00:00Z","expires_at":"2026-12-16T10:00:30Z"}]}`, &list)
+	if len(list.Commands) != 1 || list.Commands[0].Type != CommandReturnToBase {
+		t.Errorf("poll response = %+v", list)
+	}
+}

@@ -1,4 +1,5 @@
-// Package api serves the UI's REST endpoints (§3.3) and the health checks.
+// Package api serves the UI's REST endpoints (§3.3), the agents' command endpoints (§3.2) and
+// the health checks.
 package api
 
 import (
@@ -8,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -16,6 +18,7 @@ import (
 	"dronewatch/internal/contracts"
 	"dronewatch/internal/platform/clock"
 	"dronewatch/internal/platform/httpx"
+	"dronewatch/internal/server/commands"
 	"dronewatch/internal/server/store"
 )
 
@@ -23,6 +26,11 @@ type Store interface {
 	Ping(ctx context.Context) error
 	ListDrones(ctx context.Context) ([]contracts.DroneView, error)
 	AckAlert(ctx context.Context, id, operator string, at time.Time) (contracts.Alert, bool, error)
+	CreateCommand(ctx context.Context, drone, key string, typ contracts.CommandType, params json.RawMessage,
+		at, expiresAt time.Time) (contracts.Command, bool, error)
+	PendingCommands(ctx context.Context, drone string, now time.Time, limit int) ([]contracts.Command, error)
+	AckCommand(ctx context.Context, id string, status contracts.CommandStatus, errMsg *string,
+		at, execDeadline time.Time) (contracts.Command, bool, error)
 }
 
 type Publisher interface {
@@ -34,6 +42,13 @@ type API struct {
 	Pub   Publisher
 	Clock clock.Clock
 	Log   *slog.Logger
+
+	DeliverTimeout time.Duration   // a new command must be delivered within this (§3.6)
+	ExecTimeout    time.Duration   // a delivered command must report a result within this
+	Stopping       <-chan struct{} // closed when the server shuts down: open long-polls answer at once
+
+	notify  commands.Notifier // wakes the long-polls when a command is created
+	polling atomic.Int64      // open long-polls, for the maxLongPolls cap
 }
 
 // Limits on POST /api/alerts/{id}/ack.
@@ -45,6 +60,9 @@ const (
 func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/drones", a.listDrones)
 	mux.HandleFunc("POST /api/alerts/{id}/ack", a.ackAlert)
+	mux.HandleFunc("POST /api/drones/{id}/commands", a.createCommand)
+	mux.HandleFunc("GET /v1/agent/commands", a.pollCommands)
+	mux.HandleFunc("POST /v1/agent/commands/{id}/ack", a.ackCommand)
 	mux.HandleFunc("GET /healthz", a.healthz)
 	mux.HandleFunc("GET /readyz", a.readyz)
 }

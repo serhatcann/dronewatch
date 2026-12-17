@@ -1,4 +1,4 @@
--- Operator commands (PLAN.md §3.5, §3.6). The command service arrives in Phase 7.
+-- Operator commands (PLAN.md §3.5, §3.6).
 
 -- +goose Up
 CREATE TABLE commands (

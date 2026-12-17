@@ -110,7 +110,7 @@ func (s *Shipper) Send(ctx context.Context, b *contracts.IngestBatch) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if res.err == nil && !retryable(res.status) {
+		if res.err == nil && !Retryable(res.status) {
 			s.st.rejected.Add(1)
 			s.cfg.Log.Error("batch dropped: server rejected it", "batch_id", b.BatchID,
 				"status", res.status, "response", res.msg)
@@ -155,9 +155,16 @@ func (s *Shipper) try(ctx context.Context, body []byte) result {
 	return result{status: resp.StatusCode, msg: string(bytes.TrimSpace(msg)), retryAfter: retryAfter(resp)}
 }
 
-// retryable says whether a response with this status may succeed if the same batch is resent.
-func retryable(status int) bool {
+// Retryable says whether a response with this status may succeed if the same request is sent
+// again.
+func Retryable(status int) bool {
 	return status == http.StatusRequestTimeout || status == http.StatusTooManyRequests || status >= 500
+}
+
+// RetryWait is how long to wait before retry number attempt (from 0) of another request to the
+// server, such as a command poll: the shipper's backoff, with its ceiling lowered to ceiling.
+func (s *Shipper) RetryWait(attempt int, ceiling time.Duration) time.Duration {
+	return Backoff(attempt, s.cfg.BackoffBase, min(ceiling, s.cfg.BackoffMax), s.cfg.Rand())
 }
 
 // Backoff is full-jitter exponential backoff: a random wait between 0 and min(max, base·2^attempt).
@@ -208,8 +215,8 @@ func Encode(b *contracts.IngestBatch) ([]byte, error) {
 }
 
 // NewTransport returns the one HTTP transport that a whole fleet of agents in a process shares.
-// Each drone has at most one request in flight, so 2 idle connections per drone leaves room for
-// a connection to be replaced without a fresh handshake.
+// Each drone has at most two requests in flight, a batch and a command poll or ack, so 2 idle
+// connections per drone keeps every one of them for reuse.
 func NewTransport(drones int) *http.Transport {
 	n := max(2*drones, 2)
 	return &http.Transport{

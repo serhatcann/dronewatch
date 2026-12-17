@@ -70,7 +70,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	url := config.String("SERVER_URL", "http://server:8080") + "/v1/ingest"
+	server := config.String("SERVER_URL", "http://server:8080")
+	url := server + "/v1/ingest"
 
 	scenarios := make([]sim.Scenario, n)
 	modes := make([]kbridge.Mode, n)
@@ -101,6 +102,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 			ReportInterval: reportInterval,
 			Queue:          queue.Config{HighCap: highCap, NormalCap: normalCap},
 			Shipper:        shipper.Config{URL: url, Client: client},
+			CommandsURL:    server + "/v1/agent/commands",
 		}, kmod.Source(i), sim.NewDrone(uint64(seed), i+1, scenarios[i] == sim.Anomalous), clock.Real{}, log)
 
 		// Start each drone at a random point in its first reporting interval. Every timer of an

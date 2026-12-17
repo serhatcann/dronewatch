@@ -72,7 +72,6 @@ func readError(err error) *RequestError {
 // Limits on field values. They guard the database (a value it would refuse makes every retry
 // fail) and keep implausible readings out of state and alert rules.
 const (
-	maxIDLen      = 64
 	maxMessageLen = 1024
 	maxFirmware   = 64
 	maxFlowIDLen  = 16 // a uint64 in hex
@@ -85,8 +84,8 @@ const (
 // contracts.MaxFutureSkew ahead of it is rejected. Validate also rewrites boot_id in its
 // canonical lower-case form, because the ordering rule compares boot IDs as text.
 func Validate(b *contracts.IngestBatch, now time.Time) *RequestError {
-	if !validDroneID(b.DroneID) {
-		return badRequest("drone_id must be 1-%d characters from [A-Za-z0-9._-]", maxIDLen)
+	if !contracts.ValidDroneID(b.DroneID) {
+		return badRequest("drone_id must be 1-%d characters from [A-Za-z0-9._-]", contracts.MaxDroneIDLen)
 	}
 	boot, err := uuid.Parse(b.BootID)
 	if err != nil {
@@ -108,20 +107,6 @@ func Validate(b *contracts.IngestBatch, now time.Time) *RequestError {
 		}
 	}
 	return nil
-}
-
-func validDroneID(id string) bool {
-	if id == "" || len(id) > maxIDLen {
-		return false
-	}
-	for _, c := range id {
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '_', c == '-':
-		default:
-			return false
-		}
-	}
-	return true
 }
 
 // checkFrame returns what is wrong with a telemetry frame, or "".
