@@ -1,0 +1,73 @@
+// Package contracts holds the wire types of PLAN.md §3.2–§3.4, shared by the simulator, the
+// server and (mirrored in web/lib/contracts.ts) the web app. Change PLAN.md §3 first.
+package contracts
+
+// Level is a log severity: DEBUG < INFO < WARN < ERROR < CRITICAL.
+type Level string
+
+const (
+	LevelDebug    Level = "DEBUG"
+	LevelInfo     Level = "INFO"
+	LevelWarn     Level = "WARN"
+	LevelError    Level = "ERROR"
+	LevelCritical Level = "CRITICAL"
+)
+
+var levels = [...]Level{LevelDebug, LevelInfo, LevelWarn, LevelError, LevelCritical}
+
+// Rank is the level's position (DEBUG 0 … CRITICAL 4), stored in logs.level.
+func (l Level) Rank() (int16, bool) {
+	for i, v := range levels {
+		if v == l {
+			return int16(i), true
+		}
+	}
+	return 0, false
+}
+
+// Source says where a log line came from.
+type Source string
+
+const (
+	SourceKernel Source = "kernel"
+	SourceAgent  Source = "agent"
+)
+
+func (s Source) Valid() bool { return s == SourceKernel || s == SourceAgent }
+
+// OpStatus is a drone's operational status as it reports it.
+type OpStatus string
+
+const (
+	OpIdle            OpStatus = "IDLE"
+	OpInFlight        OpStatus = "IN_FLIGHT"
+	OpReturningToBase OpStatus = "RETURNING_TO_BASE"
+	OpLanded          OpStatus = "LANDED"
+	OpCharging        OpStatus = "CHARGING"
+	OpFault           OpStatus = "FAULT"
+)
+
+func (s OpStatus) Valid() bool {
+	switch s {
+	case OpIdle, OpInFlight, OpReturningToBase, OpLanded, OpCharging, OpFault:
+		return true
+	}
+	return false
+}
+
+// Connectivity is whether the server considers a drone to be reporting (§3.6).
+type Connectivity string
+
+const (
+	Online  Connectivity = "ONLINE"
+	Offline Connectivity = "OFFLINE"
+)
+
+// DisplayStatus is the one status the UI shows for a drone (§3.6).
+type DisplayStatus string
+
+const (
+	StatusNominal DisplayStatus = "NOMINAL"
+	StatusWarning DisplayStatus = "WARNING"
+	StatusOffline DisplayStatus = "OFFLINE"
+)
