@@ -2,8 +2,7 @@
 //
 // SIM_DRONES drones (default 5) each run a real agent (internal/agent): synthetic kernel events
 // and constant telemetry go through the enricher and the priority queues, and the shipper posts
-// them to /v1/ingest, retrying until the server accepts them. Phase 4 swaps the synthetic events
-// for the C emulator's, and Phase 5 adds the flight model and scenarios.
+// them to /v1/ingest, retrying until the server accepts them.
 //
 // Environment: SERVER_URL (default http://server:8080), SIM_DRONES, SIM_SEED, LOG_LEVEL, and the
 // queue sizes AGENT_HIGH_CAP and AGENT_NORMAL_CAP.

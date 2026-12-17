@@ -18,7 +18,7 @@ function time(iso: string | null): string {
   return iso === null ? "never" : new Date(iso).toLocaleTimeString();
 }
 
-/** The drone list. Phase 10 replaces it with the virtualized, filterable fleet table. */
+/** The drone list, one table row per drone. */
 export function DroneTable({ drones }: { drones: readonly DroneView[] }) {
   if (drones.length === 0) {
     return <p className="py-8 text-center text-sm text-muted-foreground">No drones have reported yet.</p>;

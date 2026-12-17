@@ -46,8 +46,8 @@ func TestBurstKeepsErrorsAndShedsDebugFirst(t *testing.T) {
 	if st.Dropped[1] != 0 || st.Dropped[2] != 0 {
 		t.Errorf("INFO/WARN dropped = %d/%d; want 0 (only DEBUG is shed first)", st.Dropped[1], st.Dropped[2])
 	}
-	if st.Dropped[3] != 0 || st.Dropped[4] != 0 || st.Evicted != 0 {
-		t.Fatalf("high-priority loss: dropped ERROR=%d CRITICAL=%d evicted=%d", st.Dropped[3], st.Dropped[4], st.Evicted)
+	if st.Dropped[3] != 0 || st.Dropped[4] != 0 {
+		t.Fatalf("high-priority loss: dropped ERROR=%d CRITICAL=%d", st.Dropped[3], st.Dropped[4])
 	}
 
 	got := drainAll(q)
@@ -118,8 +118,8 @@ func TestHighLaneOverflowEvictsOldestAndCounts(t *testing.T) {
 		}
 	}
 	st := q.Stats()
-	if st.Evicted != 15 || st.Dropped[3]+st.Dropped[4] != 15 {
-		t.Fatalf("evicted=%d dropped=%v; want 15 evicted", st.Evicted, st.Dropped)
+	if st.Dropped[3]+st.Dropped[4] != 15 {
+		t.Fatalf("dropped=%v; want 15 high-lane records evicted", st.Dropped)
 	}
 	if st.Dropped[4] != 3 || st.Dropped[3] != 12 { // seq 5, 10 and 15 were CRITICAL
 		t.Errorf("per-level drops ERROR=%d CRITICAL=%d; want 12 and 3", st.Dropped[3], st.Dropped[4])

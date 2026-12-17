@@ -16,8 +16,7 @@ import (
 )
 
 // Env is what the agent asks the drone about itself: where it is, and what its sensors read.
-// The simulator implements it (Phase 5; until then a constant home position and constant
-// telemetry stand behind it). Methods are called from several goroutines, so implementations
+// The simulator implements it. Methods are called from several goroutines, so implementations
 // must be safe for concurrent use.
 type Env interface {
 	// Location is the drone's current position, copied into every log line.

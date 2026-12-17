@@ -71,14 +71,13 @@ type Agent struct {
 	log  *slog.Logger
 
 	// Owned by the polling goroutine.
-	events         []kbridge.KEvent
-	telSeq         uint64
-	lastTel        time.Time
-	lastDropReport time.Time
-	reported       dropCounts
+	events  []kbridge.KEvent
+	telSeq  uint64
+	lastTel time.Time
 
 	// Owned by the flushing goroutine.
-	lossReported uint64 // high-lane evictions already announced in a "log loss" record
+	lastDropReport time.Time
+	reported       dropCounts
 }
 
 // dropCounts is what the drop report compares against: cumulative counts at the last report.
@@ -149,8 +148,8 @@ loop:
 	wg.Wait()
 }
 
-// Poll reads the kernel events due at now, enriches them into the queue, samples telemetry when
-// it is due, and reports drops. It never blocks. Call it from one goroutine.
+// Poll reads the kernel events due at now, enriches them into the queue, and samples telemetry
+// when it is due. It never blocks. Call it from one goroutine.
 func (a *Agent) Poll(now time.Time) {
 	n := a.src.Read(now, a.events)
 	for _, ev := range a.events[:n] {
@@ -163,29 +162,6 @@ func (a *Agent) Poll(now time.Time) {
 		f.Seq, f.TS, f.ReportingIntervalMS = a.telSeq, now.UTC(), int(a.cfg.ReportInterval/time.Millisecond)
 		a.tel.Push(f)
 	}
-	a.reportDrops(now)
-}
-
-// reportDrops writes one WARN line when records were dropped since the last report, and at most
-// one every DropReportEvery. Only DEBUG-level noise is normally shed, so a line that names ERROR
-// or CRITICAL is the one to look at.
-func (a *Agent) reportDrops(now time.Time) {
-	if !a.lastDropReport.IsZero() && now.Sub(a.lastDropReport) < dropReportEvery {
-		return
-	}
-	cur := dropCounts{levels: a.q.Stats().Dropped, telemetry: a.tel.Dropped()}
-	if a.lastDropReport.IsZero() {
-		a.lastDropReport = now
-	}
-	if cur == a.reported {
-		return
-	}
-	d := func(i int) uint64 { return cur.levels[i] - a.reported.levels[i] }
-	a.lastDropReport = now
-	a.log.Warn("agent dropped records under backpressure",
-		"debug", d(0), "info", d(1), "warn", d(2), "error", d(3), "critical", d(4),
-		"telemetry", cur.telemetry-a.reported.telemetry)
-	a.reported = cur
 }
 
 // Flush sends the queued records, one batch at a time, and returns when nothing is left to send
@@ -205,8 +181,8 @@ func (a *Agent) Flush(ctx context.Context) {
 }
 
 // assemble builds the next batch: the newest telemetry frames (up to 100), then logs with the
-// high lane first (up to 500). It returns nil when there is nothing to send, and says whether
-// anything is left over for another batch.
+// high lane first (up to 500), then the drop report if one is due. It returns nil when there is
+// nothing to send, and says whether anything is left over for another batch.
 //
 // Newest-first matters after an outage: the first batch carries the latest state, so the server
 // recovers at once, and the older frames follow in later batches as history (§3.6 treats them
@@ -215,12 +191,10 @@ func (a *Agent) assemble(now time.Time) (b *contracts.IngestBatch, more bool) {
 	frames := a.tel.TakeNewest(contracts.MaxFramesPerBatch)
 	logs := a.q.Drain(maxLogsPerBatch)
 
-	// If high-priority records were evicted since the last batch, say so with a CRITICAL "log
-	// loss" record. It goes straight into the batch, not through the queue, so announcing a loss
-	// can't evict anything else.
-	if evicted := a.q.Stats().Evicted; evicted > a.lossReported {
-		logs = append(logs, a.enr.Agent(now, contracts.LevelCritical, lossMessage(evicted-a.lossReported)))
-		a.lossReported = evicted
+	// The drop report goes straight into the batch, not through the queue. Queued, it would be
+	// shed exactly when the queue is full, which is when it matters most.
+	if r, ok := a.dropReport(now); ok {
+		logs = append(logs, r)
 	}
 	if len(frames) == 0 && len(logs) == 0 {
 		return nil, false
@@ -237,9 +211,29 @@ func (a *Agent) assemble(now time.Time) (b *contracts.IngestBatch, more bool) {
 	}, high+normal > 0 || a.tel.Len() > 0
 }
 
-// lossMessage is the text of the synthetic CRITICAL record that announces high-priority loss.
-func lossMessage(n uint64) string {
-	return fmt.Sprintf("log loss: %d ERROR/CRITICAL records were dropped from the agent queue", n)
+// dropReport returns one agent record that counts what was dropped since the last report. It
+// returns one only when something was dropped, and at most one every dropReportEvery; the counts
+// are cumulative, so a report that waits loses nothing. The record is CRITICAL when ERROR or
+// CRITICAL records were lost (a full high lane, the documented last resort), and WARN otherwise.
+func (a *Agent) dropReport(now time.Time) (contracts.LogRecord, bool) {
+	if a.lastDropReport.IsZero() {
+		a.lastDropReport = now // the first window starts now
+	} else if now.Sub(a.lastDropReport) < dropReportEvery {
+		return contracts.LogRecord{}, false
+	}
+	cur := dropCounts{levels: a.q.Stats().Dropped, telemetry: a.tel.Dropped()}
+	if cur == a.reported {
+		return contracts.LogRecord{}, false
+	}
+	d := func(i int) uint64 { return cur.levels[i] - a.reported.levels[i] }
+	level := contracts.LevelWarn
+	if d(3)+d(4) > 0 {
+		level = contracts.LevelCritical
+	}
+	msg := fmt.Sprintf("agent dropped records under backpressure debug=%d info=%d warn=%d error=%d critical=%d telemetry=%d",
+		d(0), d(1), d(2), d(3), d(4), cur.telemetry-a.reported.telemetry)
+	a.reported, a.lastDropReport = cur, now
+	return a.enr.Agent(now, level, msg), true
 }
 
 // Stats is a snapshot of the agent's counters, for tests and for the simulator's /sim/stats.

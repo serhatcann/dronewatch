@@ -1,5 +1,4 @@
 // The live connection to /ws (PLAN.md §3.4): connect, and reconnect after a drop.
-// Phase 10 adds subscriptions, backoff and a connection indicator.
 
 import type { LiveEvent } from "./contracts";
 import { parseFrame } from "./live";

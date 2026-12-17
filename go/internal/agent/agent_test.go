@@ -297,12 +297,15 @@ func TestDropReportIsRateLimitedAndOnlyWhenSomethingWasDropped(t *testing.T) {
 	}
 	src.push(evs...)
 	clk.Advance(time.Second)
-	a.Poll(clk.Now()) // 5 DEBUG admitted, 45 dropped; a report is not due yet
-	clk.Advance(9 * time.Second)
-	a.Poll(clk.Now()) // 10 s since the start: the report is written
+	a.Poll(clk.Now()) // 5 DEBUG admitted, 45 dropped
+	if n := count(); n != 0 {
+		t.Fatalf("a report 1 s after the last one (%d); want none before 10 s", n)
+	}
+	src.push(evs...)
 	clk.Advance(time.Second)
-	a.Poll(clk.Now()) // nothing new was dropped, and the last report is 1 s old
-	b, _ := a.assemble(clk.Now())
+	a.Poll(clk.Now()) // 5 more admitted, 45 more dropped
+	clk.Advance(9 * time.Second)
+	b, _ := a.assemble(clk.Now()) // 11 s since the first window opened: the report is due
 	var report string
 	n := 0
 	for _, l := range b.Logs {
@@ -311,8 +314,8 @@ func TestDropReportIsRateLimitedAndOnlyWhenSomethingWasDropped(t *testing.T) {
 			report = l.Message
 		}
 	}
-	if n != 1 || !strings.Contains(report, "debug=45") || !strings.Contains(report, "error=0") {
-		t.Fatalf("%d drop reports, last %q; want exactly one saying debug=45", n, report)
+	if n != 1 || !strings.Contains(report, "debug=90") || !strings.Contains(report, "error=0") {
+		t.Fatalf("%d drop reports, last %q; want exactly one counting both bursts, debug=90", n, report)
 	}
 
 	// No more drops: no more reports, however long we wait.
@@ -328,7 +331,33 @@ func TestDropReportIsRateLimitedAndOnlyWhenSomethingWasDropped(t *testing.T) {
 	}
 }
 
-func TestHighLaneOverflowEmitsOneCriticalLossRecord(t *testing.T) {
+// The bug this guards against: a report sent through the queue was shed whenever the normal lane
+// was full (during an outage, say), and its counts were lost with it.
+func TestDropReportShipsEvenWhenTheQueueIsFull(t *testing.T) {
+	src := &scriptedSource{}
+	clk := clock.NewFake(t0)
+	a := newTestAgent(Config{Queue: queue.Config{HighCap: 8, NormalCap: 10}}, src, clk, nil)
+	a.assemble(clk.Now()) // opens the first report window
+
+	// Nothing is drained for a minute, as in an outage: the normal lane fills up with INFO.
+	for i := range 60 {
+		src.push(kev(uint32(i+1), kbridge.KLvlInfo, "link ok"), kev(uint32(i+1001), kbridge.KLvlInfo, "link ok"))
+		clk.Advance(time.Second)
+		a.Poll(clk.Now())
+	}
+	if _, normal := a.q.Len(); normal != 10 {
+		t.Fatalf("normal lane holds %d; want it full (10)", normal)
+	}
+
+	b, _ := a.assemble(clk.Now())
+	last := b.Logs[len(b.Logs)-1]
+	if !strings.HasPrefix(last.Message, "agent dropped records") || !strings.Contains(last.Message, "info=110") ||
+		last.Level != contracts.LevelWarn || last.Source != contracts.SourceAgent {
+		t.Fatalf("last record = %s %q; want a WARN drop report counting info=110", last.Level, last.Message)
+	}
+}
+
+func TestHighLaneOverflowIsReportedAsCritical(t *testing.T) {
 	src := &scriptedSource{}
 	a := newTestAgent(Config{Queue: queue.Config{HighCap: 10, NormalCap: 10}}, src, clock.NewFake(t0), nil)
 	var evs []kbridge.KEvent
@@ -350,16 +379,16 @@ func TestHighLaneOverflowEmitsOneCriticalLossRecord(t *testing.T) {
 		}
 	}
 	if errs != 10 || len(loss) != 1 {
-		t.Fatalf("%d ERRORs and %d CRITICALs; want the newest 10 ERRORs and one loss record", errs, len(loss))
+		t.Fatalf("%d ERRORs and %d CRITICALs; want the newest 10 ERRORs and one drop report", errs, len(loss))
 	}
-	if !strings.Contains(loss[0].Message, "15 ERROR/CRITICAL") || loss[0].Source != contracts.SourceAgent {
-		t.Errorf("loss record = %+v", loss[0])
+	if !strings.Contains(loss[0].Message, "error=15") || loss[0].Source != contracts.SourceAgent {
+		t.Errorf("drop report = %+v", loss[0])
 	}
 
-	// It is announced once: with no further loss the next batch has no such record.
+	// It is announced once: with no further loss, later batches have no such record.
 	src.push(kev(100, kbridge.KLvlErr, "again"))
 	a.Poll(t0)
-	b, _ = a.assemble(t0)
+	b, _ = a.assemble(t0.Add(time.Minute))
 	if len(b.Logs) != 1 || b.Logs[0].Level != contracts.LevelError {
 		t.Errorf("second batch = %+v; want just the new ERROR", b.Logs)
 	}

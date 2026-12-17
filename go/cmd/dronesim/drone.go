@@ -12,8 +12,7 @@ const (
 	firmwareVer    = "1.4.2"
 )
 
-// constEnv is what a drone reports until Phase 5's flight model arrives: it sits at its home
-// base with constant sensor readings. It implements agent.Env and is safe for concurrent use
+// constEnv is a drone that sits at its home base with constant sensor readings. It implements agent.Env and is safe for concurrent use
 // because it never changes.
 type constEnv struct {
 	home contracts.Location

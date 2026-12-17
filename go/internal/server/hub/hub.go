@@ -1,8 +1,7 @@
 // Package hub fans events out to browser WebSocket clients on /ws (§3.4).
 //
-// Phase 1 is the naive hub: every client gets every event. Phase 8 adds subscriptions, filters,
-// batching and lag notices. The house rules already apply: Publish never blocks, queues are
-// bounded, and a slow client loses events instead of slowing anyone else.
+// Every client gets every event. Publish never blocks, queues are bounded, and a slow client
+// loses events instead of slowing anyone else.
 package hub
 
 import (

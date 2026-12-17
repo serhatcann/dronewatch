@@ -14,8 +14,8 @@ type Event struct {
 
 type EventType string
 
-// The event types Phase 1 sends. Phases 6–8 add alert, command and lagged. Telemetry is not an
-// event: drone_state carries the latest values (§3.4).
+// The event types the server sends. Telemetry is not an event: drone_state carries the latest
+// values (§3.4).
 const (
 	EventDroneState EventType = "drone_state" // Data: DroneView
 	EventLog        EventType = "log"         // Data: LogRecord

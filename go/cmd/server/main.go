@@ -1,7 +1,7 @@
 // Command server is the central ingest and streaming server.
 //
 //	server migrate   apply the database migrations, then exit
-//	server seed      load demo data, then exit (Phase 9)
+//	server seed      load demo data, then exit (no demo data is defined)
 //	server serve     serve agent ingest, the REST API and the WebSocket
 //
 // Environment: DATABASE_URL (required), HTTP_ADDR (default ":8080"), LOG_LEVEL, and for serve:
@@ -52,7 +52,7 @@ func run(ctx context.Context, args []string, log *slog.Logger) error {
 	case "migrate":
 		return store.Migrate(ctx, dbURL, log)
 	case "seed":
-		log.Info("seed: nothing to load yet (Phase 9)")
+		log.Info("seed: no demo data is defined")
 		return nil
 	case "serve":
 		return serve(ctx, dbURL, log)
@@ -84,8 +84,8 @@ func loadSettings() (settings, error) {
 	if st.offlineAfter, err = config.Duration("OFFLINE_AFTER", 15*time.Second); err != nil {
 		return st, err
 	}
-	// The slots must leave connections for the REST API, the liveness monitor and (Phase 7) the
-	// command service, or a saturated ingest would starve them.
+	// The slots must leave connections for the REST API and the liveness monitor, or a saturated
+	// ingest would starve them.
 	if st.maxInflight < 1 || st.maxInflight >= st.maxConns {
 		return st, fmt.Errorf("INGEST_MAX_INFLIGHT (%d) must be at least 1 and below DB_MAX_CONNS (%d)", st.maxInflight, st.maxConns)
 	}
@@ -135,7 +135,7 @@ func serve(ctx context.Context, dbURL string, log *slog.Logger) error {
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       120 * time.Second,
-		// No WriteTimeout: the Phase 7 command long-poll holds a response for 25 s.
+		// No WriteTimeout: the command long-poll (§3.2) holds a response for up to 25 s.
 	}
 	errc := make(chan error, 1)
 	go func() {

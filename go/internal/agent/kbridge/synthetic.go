@@ -23,7 +23,7 @@ var samples = []sample{
 }
 
 // SyntheticSource generates kernel events for one device at a steady average rate, in pure Go.
-// It stands in for the C emulator until Phase 4. Not safe for concurrent use.
+// It stands in for the C emulator (kmod). Not safe for concurrent use.
 type SyntheticSource struct {
 	rng   *rand.Rand
 	rate  float64 // events per second

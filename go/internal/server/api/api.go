@@ -1,5 +1,4 @@
-// Package api serves the UI's REST endpoints (§3.3) and the health checks. Phase 8 adds the rest
-// of §3.3.
+// Package api serves the UI's REST endpoints (§3.3) and the health checks.
 package api
 
 import (

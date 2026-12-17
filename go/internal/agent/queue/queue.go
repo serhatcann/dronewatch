@@ -35,7 +35,6 @@ type Queue struct {
 	debugLimit int // DEBUG is admitted only while the normal lane holds fewer than this
 
 	dropped [numLevels]uint64
-	evicted uint64 // high-lane records pushed out by newer ones
 }
 
 func New(cfg Config) *Queue {
@@ -51,8 +50,8 @@ func New(cfg Config) *Queue {
 // Offer adds a record without blocking and reports whether the record was kept.
 //
 //   - ERROR and CRITICAL go to the high lane. If it is full, the oldest record is pushed out
-//     to make room (counted as dropped at its own level, and as evicted): the one documented
-//     last resort. The new record is always kept.
+//     to make room (counted as dropped at its own level): the one documented last resort. The
+//     new record is always kept.
 //   - DEBUG is admitted to the normal lane only while that lane is under half full.
 //   - INFO and WARN are admitted until the normal lane is full; then the new record is dropped.
 //
@@ -66,7 +65,6 @@ func (q *Queue) Offer(r contracts.LogRecord) bool {
 		if q.high.full() {
 			old, _ := q.high.popFront()
 			q.dropped[levelIndex(old.Level)]++
-			q.evicted++
 		}
 		q.high.push(r)
 		return true
@@ -109,16 +107,15 @@ func (q *Queue) Len() (high, normal int) {
 }
 
 // Stats is a copy of the queue's counters. Dropped is indexed by level: DEBUG, INFO, WARN, ERROR,
-// CRITICAL.
+// CRITICAL. ERROR and CRITICAL drops can only be high-lane records pushed out by newer ones.
 type Stats struct {
 	Dropped [numLevels]uint64
-	Evicted uint64 // high-lane records pushed out by newer ones; also counted in Dropped
 }
 
 func (q *Queue) Stats() Stats {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return Stats{Dropped: q.dropped, Evicted: q.evicted}
+	return Stats{Dropped: q.dropped}
 }
 
 // levelIndex maps a level to 0 (DEBUG) … 4 (CRITICAL). An unknown level counts as INFO.

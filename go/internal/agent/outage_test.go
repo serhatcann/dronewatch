@@ -226,7 +226,7 @@ func TestOutageLosesNoErrorOrCritical(t *testing.T) {
 		}
 	}
 	st = a.Stats()
-	if st.Queue.Dropped[3] != 0 || st.Queue.Dropped[4] != 0 || st.Queue.Evicted != 0 {
+	if st.Queue.Dropped[3] != 0 || st.Queue.Dropped[4] != 0 {
 		t.Errorf("the agent counted high-priority drops: %v", st.Queue.Dropped)
 	}
 	srv.mu.Lock()

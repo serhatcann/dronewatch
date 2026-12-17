@@ -10,10 +10,7 @@ const levelStyle: Record<Level, string> = {
   CRITICAL: "font-semibold text-red-300",
 };
 
-/**
- * The raw live log: the newest lines first, capped by the caller. Phase 10 replaces it with the
- * ring-buffer, virtualized view with pause, auto-scroll and filters.
- */
+/** The raw live log: the newest lines first, capped by the caller. */
 export function LiveLog({ lines }: { lines: readonly LogRecord[] }) {
   if (lines.length === 0) {
     return <p className="py-8 text-center text-sm text-muted-foreground">Waiting for log lines…</p>;
