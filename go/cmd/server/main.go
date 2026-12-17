@@ -1,10 +1,11 @@
 // Command server is the central ingest and streaming server.
 //
 //	server migrate   apply the database migrations, then exit
-//	server seed      load demo data, then exit (no demo data is defined)
+//	server seed      load the demo data once, then exit (a seeded database is left alone)
 //	server serve     serve agent ingest, the REST API and the WebSocket
 //
-// Environment: DATABASE_URL (required), HTTP_ADDR (default ":8080"), LOG_LEVEL, and for serve:
+// Environment: DATABASE_URL (required), HTTP_ADDR (default ":8080"), LOG_LEVEL; for seed,
+// SIM_DRONES (the simulated fleet's size, default 1000) and ALERT_*; and for serve:
 //
 //	DB_MAX_CONNS         database pool size (default 20)
 //	INGEST_MAX_INFLIGHT  ingest transactions allowed at once, below DB_MAX_CONNS (default 16)
@@ -58,13 +59,40 @@ func run(ctx context.Context, args []string, log *slog.Logger) error {
 	case "migrate":
 		return store.Migrate(ctx, dbURL, log)
 	case "seed":
-		log.Info("seed: no demo data is defined")
-		return nil
+		return seed(ctx, dbURL, log)
 	case "serve":
 		return serve(ctx, dbURL, log)
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
 	}
+}
+
+// seed loads the demo data (PLAN.md Phase 9) for a fleet of SIM_DRONES simulated drones. It
+// reads the alert rules serve uses, so the seeded alert history follows the same thresholds.
+func seed(ctx context.Context, dbURL string, log *slog.Logger) error {
+	simDrones, err := config.Int("SIM_DRONES", 1000)
+	if err != nil {
+		return err
+	}
+	rules, err := alerts.RulesFromEnv()
+	if err != nil {
+		return err
+	}
+	db, err := store.Open(ctx, dbURL, 1)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	res, err := db.Seed(ctx, clock.Real{}.Now(), simDrones, rules)
+	if err != nil {
+		return err
+	}
+	if res.Skipped {
+		log.Info("seed: the database is already seeded")
+		return nil
+	}
+	log.Info("seed loaded", "drones", res.Drones, "frames", res.Frames, "alerts", res.Alerts, "commands", res.Commands)
+	return nil
 }
 
 // settings are serve's tunables, read from the environment.

@@ -13,6 +13,16 @@ x-server-build: &server-build
 
 x-database-url: &database-url "postgres://${POSTGRES_USER:-dronewatch}:${POSTGRES_PASSWORD:-dronewatch-dev-only}@postgres:5432/${POSTGRES_DB:-dronewatch}?sslmode=disable"
 
+# The alert thresholds (PLAN.md §3.6). The seed in init reads them too, so the seeded alert
+# history follows the same rules as live ingest.
+x-alert-rules: &alert-rules
+  ALERT_LOW_BATTERY_TRIGGER_PCT: ${ALERT_LOW_BATTERY_TRIGGER_PCT:-20}
+  ALERT_LOW_BATTERY_CLEAR_PCT: ${ALERT_LOW_BATTERY_CLEAR_PCT:-25}
+  ALERT_HIGH_MOTOR_TEMP_TRIGGER_C: ${ALERT_HIGH_MOTOR_TEMP_TRIGGER_C:-80}
+  ALERT_HIGH_MOTOR_TEMP_CLEAR_C: ${ALERT_HIGH_MOTOR_TEMP_CLEAR_C:-75}
+  ALERT_WEAK_SIGNAL_TRIGGER_DBM: ${ALERT_WEAK_SIGNAL_TRIGGER_DBM:--90}
+  ALERT_WEAK_SIGNAL_CLEAR_DBM: ${ALERT_WEAK_SIGNAL_CLEAR_DBM:--85}
+
 services:
   postgres:
     image: postgres:18.7-alpine3.25
@@ -32,14 +42,17 @@ services:
       retries: 30
     restart: unless-stopped
 
-  # Runs once: applies migrations, then loads seed data (Phase 9), then exits.
+  # Runs once: applies migrations, then loads the demo data (Phase 9), then exits. The seed skips a
+  # database it has already seeded; `make reset` starts over.
   init:
     build: *server-build
     image: dronewatch/server:dev
     entrypoint: ["sh", "-c", "server migrate && server seed"]
     environment:
+      <<: *alert-rules
       DATABASE_URL: *database-url
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      SIM_DRONES: ${SIM_DRONES:-1000} # history for as many drones as dronesim simulates
     depends_on:
       postgres:
         condition: service_healthy
@@ -50,6 +63,7 @@ services:
     image: dronewatch/server:dev
     command: ["serve"]
     environment:
+      <<: *alert-rules
       DATABASE_URL: *database-url
       HTTP_ADDR: ":8080"
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -59,12 +73,6 @@ services:
       INGEST_TIMEOUT: ${INGEST_TIMEOUT:-10s}
       DELIVER_TIMEOUT: ${DELIVER_TIMEOUT:-30s}
       EXEC_TIMEOUT: ${EXEC_TIMEOUT:-30s}
-      ALERT_LOW_BATTERY_TRIGGER_PCT: ${ALERT_LOW_BATTERY_TRIGGER_PCT:-20}
-      ALERT_LOW_BATTERY_CLEAR_PCT: ${ALERT_LOW_BATTERY_CLEAR_PCT:-25}
-      ALERT_HIGH_MOTOR_TEMP_TRIGGER_C: ${ALERT_HIGH_MOTOR_TEMP_TRIGGER_C:-80}
-      ALERT_HIGH_MOTOR_TEMP_CLEAR_C: ${ALERT_HIGH_MOTOR_TEMP_CLEAR_C:-75}
-      ALERT_WEAK_SIGNAL_TRIGGER_DBM: ${ALERT_WEAK_SIGNAL_TRIGGER_DBM:--90}
-      ALERT_WEAK_SIGNAL_CLEAR_DBM: ${ALERT_WEAK_SIGNAL_CLEAR_DBM:--85}
     depends_on:
       postgres:
         condition: service_healthy
