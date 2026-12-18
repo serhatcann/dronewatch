@@ -1,6 +1,6 @@
 // Builders for test data. Only tests import this file.
 
-import type { Alert, DroneView, LogRecord } from "./contracts";
+import type { Alert, Command, DroneView, LogRecord } from "./contracts";
 
 export function drone(id: string, version: number, over: Partial<DroneView> = {}): DroneView {
   return {
@@ -41,6 +41,24 @@ export function alert(id: string, version: number, over: Partial<Alert> = {}): A
     acknowledged_at: null,
     acknowledged_by: null,
     resolved_at: null,
+    version,
+    updated_at: "2026-12-17T10:00:00Z",
+    ...over,
+  };
+}
+
+export function command(id: string, version: number, over: Partial<Command> = {}): Command {
+  return {
+    id,
+    drone_id: "drn-0001",
+    type: "RETURN_TO_BASE",
+    params: {},
+    status: "PENDING",
+    created_at: "2026-12-17T10:00:00Z",
+    delivered_at: null,
+    completed_at: null,
+    expires_at: "2026-12-17T10:00:30Z",
+    error: null,
     version,
     updated_at: "2026-12-17T10:00:00Z",
     ...over,

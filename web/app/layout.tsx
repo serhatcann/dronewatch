@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 
 import { AppNav } from "@/components/app-nav";
 import { ConnectionStatus } from "@/components/connection-status";
@@ -21,7 +22,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <Link href="/" className="font-mono text-sm font-semibold tracking-tight">
             dronewatch
           </Link>
-          <AppNav />
+          {/* The path is request data on the Inspector's dynamic route, so the nav streams in. */}
+          <Suspense>
+            <AppNav />
+          </Suspense>
           <div className="ml-auto">
             <ConnectionStatus />
           </div>

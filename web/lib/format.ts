@@ -1,6 +1,6 @@
 // Display formatting shared by the views.
 
-import type { AlertType, DisplayStatus, OpStatus } from "./contracts";
+import type { AlertStatus, AlertType, CommandStatus, CommandType, DisplayStatus, OpStatus } from "./contracts";
 
 export const statusLabel: Record<DisplayStatus, string> = {
   NOMINAL: "Nominal",
@@ -28,6 +28,26 @@ export const alertUnit: Record<AlertType, string> = {
   HIGH_MOTOR_TEMP: " °C",
   WEAK_SIGNAL: " dBm",
 };
+
+export const alertStatusLabel: Record<AlertStatus, string> = {
+  ACTIVE: "Active",
+  ACKNOWLEDGED: "Acknowledged",
+  RESOLVED: "Resolved",
+};
+
+export const commandStatusLabel: Record<CommandStatus, string> = {
+  PENDING: "Pending",
+  DELIVERED: "Delivered",
+  COMPLETED: "Completed",
+  FAILED: "Failed",
+  TIMED_OUT: "Timed out",
+};
+
+/** What a command, or a request to create one, asks for, in words. */
+export function commandLabel(c: { type: CommandType; params?: Record<string, unknown> }): string {
+  if (c.type === "RETURN_TO_BASE") return "Return to base";
+  return `Set reporting interval to ${String(c.params?.interval_s)} s`;
+}
 
 /** A number with a unit, or a dash before the drone's first frame. */
 export function num(value: number | null, unit: string, digits = 0): string {

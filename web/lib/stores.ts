@@ -19,14 +19,31 @@ export const alerts = createStore<Alert>({
 export const commands = createStore<Command>({
   key: (c) => c.id,
   limit: 1000,
-  evictable: (c) => c.status === "COMPLETED" || c.status === "FAILED" || c.status === "TIMED_OUT",
+  evictable: isFinished,
 });
 
 export function isOpen(a: Alert): boolean {
   return a.status !== "RESOLVED";
 }
 
+/** COMPLETED, FAILED and TIMED_OUT are final (§3.6). */
+export function isFinished(c: Command): boolean {
+  return c.status === "COMPLETED" || c.status === "FAILED" || c.status === "TIMED_OUT";
+}
+
 /** Reads a store and re-renders when it changes. */
 export function useStore<T extends Versioned>(store: Store<T>): ReadonlyMap<string, T> {
   return useSyncExternalStore(store.subscribe, store.getSnapshot, emptySnapshot<T>);
+}
+
+/**
+ * Reads one entity. It re-renders only when that entity changes: the selected value stays the
+ * same object while other keys change.
+ */
+export function useEntity<T extends Versioned>(store: Store<T>, key: string): T | undefined {
+  return useSyncExternalStore(
+    store.subscribe,
+    () => store.getSnapshot().get(key),
+    () => undefined,
+  );
 }

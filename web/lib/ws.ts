@@ -5,7 +5,7 @@
 // Events missed while disconnected, or dropped by the server for a slow client (lagged), are
 // recovered by refetching REST snapshots: onResync tells the owners of each topic when.
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 import type { Alert, ClientMessage, Command, DroneView, LogFilter, LogRecord, Topic } from "./contracts";
 import { parseFrame } from "./live";
@@ -130,6 +130,28 @@ export function startLive(): () => void {
 export function onResync(fn: (topic: Topic) => void): () => void {
   resyncListeners.add(fn);
   return () => resyncListeners.delete(fn);
+}
+
+/**
+ * Runs load now, and again after every fleet resync (reconnect or lagged event), aborting the
+ * run before. For a view's own REST snapshots; load must be stable (useCallback). A failed run
+ * is dropped: the live events keep coming, and the next resync loads again.
+ */
+export function useFleetSnapshot(load: (signal: AbortSignal) => Promise<unknown>): void {
+  useEffect(() => {
+    let ctrl = new AbortController();
+    const run = () => {
+      ctrl.abort();
+      ctrl = new AbortController();
+      load(ctrl.signal).catch(() => {});
+    };
+    run();
+    const off = onResync((topic) => topic === "fleet" && run());
+    return () => {
+      off();
+      ctrl.abort();
+    };
+  }, [load]);
 }
 
 /** Subscribes to log lines with filter. One log view at a time; the returned function unsubscribes. */

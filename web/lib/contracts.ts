@@ -28,6 +28,20 @@ export interface DroneView {
   version: number; // apply an update only if this is newer than the one held
 }
 
+/** GET /api/drones/{id}: the drone with its latest telemetry, and its open alerts. */
+export interface DroneDetail extends DroneView {
+  alerts: Alert[];
+}
+
+/** One time bucket of GET /api/drones/{id}/telemetry: the averages of the frames whose device time is in [ts, ts + bucket). */
+export interface TelemetryPoint {
+  ts: string;
+  battery_pct: number;
+  signal_dbm: number;
+  motor_temp_c: number;
+  alt_m: number;
+}
+
 /** One enriched log line. (drone_id, boot_id, seq) identifies it. */
 export interface LogRecord {
   drone_id: string;
@@ -85,6 +99,11 @@ export interface Command {
   version: number;
   updated_at: string;
 }
+
+/** The body of POST /api/drones/{id}/commands, sent with an Idempotency-Key header. */
+export type CreateCommandRequest =
+  | { type: "RETURN_TO_BASE" }
+  | { type: "SET_REPORTING_INTERVAL"; params: { interval_s: number } };
 
 export type Topic = "fleet" | "logs";
 
