@@ -12,7 +12,7 @@ WORKDIR /app
 # pnpm is installed here, at the version package.json pins, so the runtime stage
 # below carries no package manager beyond the npm that ships with Node.
 FROM base AS deps
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY package.json pnpm-lock.yaml ./
 RUN npm install -g "$(node -p 'require("./package.json").packageManager')"
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm install --frozen-lockfile --store-dir /pnpm/store

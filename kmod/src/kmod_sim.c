@@ -1,7 +1,7 @@
 /*
  * kmod_sim: the emulated kernel module.
  *
- *   kmod_sim [--devices N] [--path SOCKET]
+ *   kmod_sim [--devices N]
  *
  * One thread, one poll() loop with a TICK_MS timeout. It listens on a Unix SOCK_SEQPACKET
  * socket and serves one client at a time; the client sets each device's mode with kctl
@@ -92,11 +92,10 @@ static int read_controls(int fd, struct kdev *devs, uint32_t ndev)
 	}
 }
 
-static int parse_args(int argc, char **argv, long *ndev, const char **path)
+static int parse_args(int argc, char **argv, long *ndev)
 {
 	static const struct option opts[] = {
 		{ "devices", required_argument, NULL, 'd' },
-		{ "path", required_argument, NULL, 'p' },
 		{ NULL, 0, NULL, 0 },
 	};
 	int c;
@@ -112,11 +111,8 @@ static int parse_args(int argc, char **argv, long *ndev, const char **path)
 				return -1;
 			}
 			break;
-		case 'p':
-			*path = optarg;
-			break;
 		default:
-			fprintf(stderr, "usage: kmod_sim [--devices N] [--path SOCKET]\n");
+			fprintf(stderr, "usage: kmod_sim [--devices N]\n");
 			return -1;
 		}
 	}
@@ -133,7 +129,7 @@ int main(int argc, char **argv)
 	uint64_t seed, last, last_report, sent = 0, dropped = 0;
 	int lfd, cfd = -1;
 
-	if (parse_args(argc, argv, &ndev, &path) < 0)
+	if (parse_args(argc, argv, &ndev) < 0)
 		return 2;
 	devs = calloc((size_t)ndev, sizeof(*devs));
 	if (!devs) {

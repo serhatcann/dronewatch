@@ -1,8 +1,0 @@
-# pnpm refuses packages published less than a day ago (minimumReleaseAge).
-# These are the versions the lockfile pins that were still inside that window
-# when it was made. They age past it on 2026-12-18, after which this list can go.
-minimumReleaseAgeExclude:
-  - next@16.5.3
-  - "@next/*@16.5.3"
-  - eslint-config-next@16.5.3
-  - lucide-react@1.94.0
