@@ -11,7 +11,7 @@ import (
 	"dronewatch/internal/server/alerts"
 )
 
-// The demo data that `server seed` loads (PLAN.md Phase 9).
+// The demo data that `server seed` loads.
 const (
 	// SeedBootID is the boot_id of every seeded frame. Agents number their runs with fresh
 	// UUIDv7s, so live data can never share it, and every live frame comes from another run.
@@ -47,7 +47,7 @@ type SeedResult struct {
 //     follow sine waves with noise, and every hundredth simulated drone (drn-0007, drn-0107, …)
 //     overheats three times;
 //   - each drone's state from its newest frame. Every drone starts OFFLINE: the simulated ones
-//     come ONLINE with their first live batch, whose frames are newer (§3.6 Ordering);
+//     come ONLINE with their first live batch, whose frames are newer;
 //   - the alerts that history produces, found by running each drone's frames through the alert
 //     rules exactly as ingest does, so the alert history always matches the charts. Two of the
 //     five open alerts are then acknowledged;
@@ -258,7 +258,7 @@ func seedCommands(ctx context.Context, tx pgx.Tx, now time.Time) (int, error) {
 		// drn-9001 went silent two hours ago, so a command sent after that never got through.
 		{"drn-9001", contracts.CommandReturnToBase, `{}`, contracts.CommandTimedOut, "not delivered before the deadline", 100 * time.Minute},
 	}
-	const deadline = 30 * time.Second // the default DELIVER_TIMEOUT and EXEC_TIMEOUT (§3.6)
+	const deadline = 30 * time.Second // the default DELIVER_TIMEOUT and EXEC_TIMEOUT
 
 	batch := &pgx.Batch{}
 	for i, c := range cmds {

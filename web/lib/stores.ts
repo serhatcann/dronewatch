@@ -26,7 +26,7 @@ export function isOpen(a: Alert): boolean {
   return a.status !== "RESOLVED";
 }
 
-/** COMPLETED, FAILED and TIMED_OUT are final (§3.6). */
+/** COMPLETED, FAILED and TIMED_OUT are final. */
 export function isFinished(c: Command): boolean {
   return c.status === "COMPLETED" || c.status === "FAILED" || c.status === "TIMED_OUT";
 }

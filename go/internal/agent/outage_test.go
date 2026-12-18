@@ -15,7 +15,7 @@ import (
 	"dronewatch/internal/server/ingest"
 )
 
-// fakeIngest is the server of the plan's done-when, reduced to what the agent can observe: an
+// fakeIngest is the ingest server, reduced to what the agent can observe: an
 // idempotent store keyed by (drone_id, boot_id, seq), and a switch that takes it down.
 type fakeIngest struct {
 	*httptest.Server
@@ -126,7 +126,7 @@ func eventually(t *testing.T, what string, cond func() bool) {
 	}
 }
 
-// The done-when of Phase 2, in miniature: the server is down while the drone keeps producing
+// An outage in miniature: the server is down while the drone keeps producing
 // (including DEBUG noise that overflows the normal lane); after it comes back, every ERROR and
 // CRITICAL is stored exactly once, and DEBUG is the only thing that was shed.
 func TestOutageLosesNoErrorOrCritical(t *testing.T) {

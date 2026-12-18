@@ -76,7 +76,7 @@ func writeAlerts(ctx context.Context, tx pgx.Tx, changes []alerts.Change, receiv
 	return written, nil
 }
 
-// AckAlert acknowledges an ACTIVE alert on behalf of operator, at time at (§3.6). changed is
+// AckAlert acknowledges an ACTIVE alert on behalf of operator, at time at. changed is
 // false when the alert was already ACKNOWLEDGED: acknowledging is idempotent, and the first
 // operator stays on record. A RESOLVED alert gives ErrAlertResolved, an unknown one ErrNotFound.
 //

@@ -35,7 +35,7 @@ const (
 	offlineAfter = 15 * time.Second
 )
 
-// rules are the §3.6 defaults. frame breaches none of them.
+// rules are the default thresholds. frame breaches none of them.
 var rules = []alerts.Rule{
 	{Type: contracts.AlertLowBattery, Trigger: 20, Clear: 25},
 	{Type: contracts.AlertHighMotorTemp, Trigger: 80, Clear: 75},
@@ -239,7 +239,7 @@ func TestSameBatchTwiceAddsNothing(t *testing.T) {
 
 func TestFramesDeliveredNewestFirst(t *testing.T) {
 	e := newEnv(t, 4)
-	// The shipper sends the newest frame first (D-21).
+	// The shipper sends the newest frame first.
 	r := e.mustPost(batch("drn-0001", bootA, []contracts.TelemetryFrame{
 		frame(5, 5*time.Second), frame(4, 4*time.Second), frame(3, 3*time.Second), frame(2, 2*time.Second), frame(1, time.Second),
 	}))

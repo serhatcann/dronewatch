@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// The §3.2 request example. Strict decoding fails
+// A full ingest request, as documented for the API. Strict decoding fails
 // if a Go field name or tag has drifted from the contract.
 const ingestExample = `{
   "batch_id": "0193e0a4-7b1c-7cc2-9d1e-3f5a6b7c8d9e", "drone_id": "drn-0042", "boot_id": "0193e0a4-0000-7000-8000-000000000001", "sent_at": "2026-12-16T10:00:02.120Z",
@@ -29,7 +29,7 @@ func TestIngestBatchMatchesContractExample(t *testing.T) {
 	dec := json.NewDecoder(bytes.NewReader([]byte(ingestExample)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&b); err != nil {
-		t.Fatalf("the §3.2 example doesn't decode strictly: %v", err)
+		t.Fatalf("the ingest example doesn't decode strictly: %v", err)
 	}
 	f, l := b.Telemetry[0], b.Logs[0]
 	if f.Seq != 812 || f.SignalDBM != -67 || f.OpStatus != OpInFlight {
@@ -40,7 +40,7 @@ func TestIngestBatchMatchesContractExample(t *testing.T) {
 	}
 }
 
-// The command examples of §3.2 and §3.3 decode strictly into their Go types.
+// The documented command requests and responses decode strictly into their Go types.
 func TestCommandTypesMatchContractExamples(t *testing.T) {
 	strict := func(example string, v any) {
 		t.Helper()

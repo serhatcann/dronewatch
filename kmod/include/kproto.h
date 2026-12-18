@@ -1,10 +1,10 @@
 /*
- * kproto.h: the socket protocol between kmod and the agent (PLAN.md §3.1). kevent.h stays frozen;
+ * kproto.h: the socket protocol between kmod and the agent. kevent.h stays frozen;
  * this header wraps it for the wire.
  *
  * kmod listens on a Unix SOCK_SEQPACKET socket. Every send and recv moves exactly one whole
  * message, so neither side needs framing code. The Go side (go/internal/agent/kbridge) decodes
- * these bytes field by field: change them here, in PLAN.md §3.1, and in Go together.
+ * these bytes field by field: change them here and in Go together.
  */
 #ifndef DRONEWATCH_KPROTO_H
 #define DRONEWATCH_KPROTO_H

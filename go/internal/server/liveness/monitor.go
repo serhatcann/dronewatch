@@ -1,4 +1,4 @@
-// Package liveness marks drones OFFLINE when they stop reporting (§3.6).
+// Package liveness marks drones OFFLINE when they stop reporting.
 package liveness
 
 import (
@@ -12,7 +12,7 @@ import (
 
 // Store is the one database operation the monitor needs.
 type Store interface {
-	MarkOffline(ctx context.Context, now, serverStart time.Time, offlineAfter time.Duration) ([]contracts.DroneView, error)
+	MarkOffline(ctx context.Context, now, watchingSince time.Time, offlineAfter time.Duration) ([]contracts.DroneView, error)
 }
 
 type Publisher interface {
@@ -30,6 +30,9 @@ type Monitor struct {
 	StartedAt    time.Time     // when this server started: silence is counted from then at the earliest
 	OfflineAfter time.Duration // the floor of the window; each drone's own is max(this, 3 × its reporting interval)
 	Interval     time.Duration // time between sweeps
+
+	watchingSince time.Time // StartedAt, or when a sweep first succeeded after failing
+	blind         bool      // the last sweep failed: the monitor couldn't see the fleet
 }
 
 // Run sweeps every Interval until ctx is cancelled. A failed sweep is logged and the next tick
@@ -50,11 +53,29 @@ func (m *Monitor) Run(ctx context.Context) {
 }
 
 // Sweep marks every drone whose window has run out OFFLINE and publishes each one's new state.
-// It returns how many drones it marked.
+// It returns how many drones it marked. Not safe for concurrent use: Run is its only caller.
+//
+// Silence is counted from watchingSince at the earliest. While sweeps fail, the database is
+// unreachable and no ingest can be stored either, so every last_seen_at goes stale through no
+// fault of the drones. The first sweep that works again therefore restarts the grace from now,
+// as a server start does, and marks no one: each drone gets a full window to report.
 func (m *Monitor) Sweep(ctx context.Context) (int, error) {
-	drones, err := m.Store.MarkOffline(ctx, m.Clock.Now(), m.StartedAt, m.OfflineAfter)
-	if err != nil || len(drones) == 0 {
+	now := m.Clock.Now()
+	since := m.watchingSince
+	switch {
+	case m.blind:
+		since = now
+	case since.IsZero():
+		since = m.StartedAt
+	}
+	drones, err := m.Store.MarkOffline(ctx, now, since, m.OfflineAfter)
+	if err != nil {
+		m.blind = true
 		return 0, err
+	}
+	m.watchingSince, m.blind = since, false
+	if len(drones) == 0 {
+		return 0, nil
 	}
 	events := make([]contracts.Event, len(drones))
 	for i, d := range drones {

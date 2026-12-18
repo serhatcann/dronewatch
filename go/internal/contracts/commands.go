@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// CommandType is what an operator can ask a drone to do (§3.3).
+// CommandType is what an operator can ask a drone to do.
 type CommandType string
 
 const (
@@ -13,7 +13,7 @@ const (
 	CommandSetReportingInterval CommandType = "SET_REPORTING_INTERVAL"
 )
 
-// CommandStatus is where a command is in its lifecycle (§3.6). COMPLETED, FAILED and TIMED_OUT
+// CommandStatus is where a command is in its lifecycle. COMPLETED, FAILED and TIMED_OUT
 // are final.
 type CommandStatus string
 
@@ -25,7 +25,7 @@ const (
 	CommandTimedOut  CommandStatus = "TIMED_OUT"
 )
 
-// Command is a row of the commands table (§3.5): the 202 body of POST
+// Command is a row of the commands table: the 202 body of POST
 // /api/drones/{id}/commands, the data of a command event, and the 200 body of an ack. Times are
 // server times.
 type Command struct {
@@ -56,7 +56,7 @@ type SetReportingIntervalParams struct {
 	IntervalS *int `json:"interval_s"`
 }
 
-// AgentCommand is a command as the agent receives it from GET /v1/agent/commands (§3.2).
+// AgentCommand is a command as the agent receives it from GET /v1/agent/commands.
 type AgentCommand struct {
 	ID        string          `json:"id"`
 	Type      CommandType     `json:"type"`

@@ -10,7 +10,7 @@ import (
 	"dronewatch/internal/contracts"
 )
 
-// The read queries behind the UI's REST API (§3.3). Each one returns a bounded list.
+// The read queries behind the UI's REST API. Each one returns a bounded list.
 
 // Drone returns one drone with its latest state and its open alerts, or ErrNotFound.
 func (s *Store) Drone(ctx context.Context, id string) (contracts.DroneDetail, error) {
@@ -98,7 +98,7 @@ func (s *Store) TelemetryHistory(ctx context.Context, droneID string, from, to t
 }
 
 // ListLogs returns up to limit log lines that pass f, newest first: the backlog the live log
-// view starts from. The filter means what it means on the logs topic (§3.4); f must be valid.
+// view starts from. The filter means what it means on the logs topic; f must be valid.
 func (s *Store) ListLogs(ctx context.Context, f contracts.LogFilter, limit int) ([]contracts.LogRecord, error) {
 	minRank, _ := f.MinLevel.Rank() // "" ranks 0: every level
 	rows, err := s.pool.Query(ctx, `

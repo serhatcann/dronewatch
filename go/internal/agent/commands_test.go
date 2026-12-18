@@ -18,7 +18,7 @@ import (
 	"dronewatch/internal/platform/clock"
 )
 
-// commandServer is the server side of the command protocol (§3.2), reduced to one command: polls
+// commandServer is the server side of the command protocol, reduced to one command: polls
 // return it while it is PENDING, and acks set its status.
 type commandServer struct {
 	*httptest.Server
@@ -186,7 +186,7 @@ func TestAckRetriesUntilAcceptedAndStopsOnConflict(t *testing.T) {
 	}
 }
 
-// Phase 7's test: the server never hears the DELIVERED ack (nor the result), so the command stays
+// The server never hears the DELIVERED ack (nor the result), so the command stays
 // PENDING and the next poll delivers it again. The agent recognises it, reports its result
 // again, and doesn't execute it a second time.
 func TestRedeliveredCommandIsExecutedOnce(t *testing.T) {

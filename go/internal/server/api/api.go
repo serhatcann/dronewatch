@@ -1,4 +1,4 @@
-// Package api serves the UI's REST endpoints (§3.3), the agents' command endpoints (§3.2) and
+// Package api serves the UI's REST endpoints, the agents' command endpoints and
 // the health checks.
 package api
 
@@ -31,7 +31,7 @@ type API struct {
 	Clock clock.Clock
 	Log   *slog.Logger
 
-	DeliverTimeout time.Duration   // a new command must be delivered within this (§3.6)
+	DeliverTimeout time.Duration   // a new command must be delivered within this
 	ExecTimeout    time.Duration   // a delivered command must report a result within this
 	Stopping       <-chan struct{} // closed when the server shuts down: open long-polls answer at once
 
@@ -88,7 +88,7 @@ func (a *API) readyz(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 }
 
-// ackAlert acknowledges an alert (§3.3, §3.6): 200 with the alert, also when it was already
+// ackAlert acknowledges an alert: 200 with the alert, also when it was already
 // acknowledged; 409 when it is RESOLVED; 404 when there is no such alert. Only a real change is
 // published. An acknowledgement leaves the alert open, so the drone's display status, and
 // therefore its drone_state, doesn't change.

@@ -1,4 +1,4 @@
-# Gateway: the only port the browser uses (PLAN.md §2, D-08).
+# Gateway: the only port the browser uses.
 # /api/* and /ws go to the Go server; everything else goes to the Next.js app. One origin means
 # no CORS and no server URLs baked into the web build.
 {

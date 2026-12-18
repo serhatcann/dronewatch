@@ -61,7 +61,7 @@ func TestApply(t *testing.T) {
 			applied: 3, wantBoot: "run-1", wantSeq: 13, wantNewestSeq: 13, wantLastOffset: 3 * time.Second,
 		},
 		{
-			// The shipper sends the newest frame first (D-21); the server sorts.
+			// The shipper sends the newest frame first; the server sorts.
 			name: "newest first", prev: prev, boot: "run-1",
 			frames:  []contracts.TelemetryFrame{frame(13, 3*time.Second), frame(12, 2*time.Second), frame(11, time.Second)},
 			applied: 3, wantBoot: "run-1", wantSeq: 13, wantNewestSeq: 13, wantLastOffset: 3 * time.Second,

@@ -75,7 +75,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	res, err := h.store.Ingest(ctx, b, h.rules, h.clock.Now())
 	if err != nil {
 		// The batch is fine but can't be stored now: 503 + Retry-After asks the agent to resend
-		// the same batch, which the idempotency keys make safe (§3.2).
+		// the same batch, which the idempotency keys make safe.
 		h.log.Error("ingest failed", "drone_id", b.DroneID, "err", err)
 		w.Header().Set("Retry-After", "1")
 		httpx.WriteError(w, http.StatusServiceUnavailable, "storage unavailable, retry later")
@@ -90,7 +90,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // Events lists one WebSocket event per new log line and per alert the batch wrote, then the
 // drone's state if the batch changed it. The state carries the latest telemetry values, so
-// accepted frames are not published one by one (§3.4). A batch that only repeats known records
+// accepted frames are not published one by one. A batch that only repeats known records
 // publishes nothing.
 func Events(res store.IngestResult) []contracts.Event {
 	events := make([]contracts.Event, 0, len(res.NewLogs)+len(res.Alerts)+1)

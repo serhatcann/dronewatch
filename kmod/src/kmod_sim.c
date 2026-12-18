@@ -1,5 +1,5 @@
 /*
- * kmod_sim: the emulated kernel module (PLAN.md §3.1, Phase 4).
+ * kmod_sim: the emulated kernel module.
  *
  *   kmod_sim [--devices N] [--path SOCKET]
  *

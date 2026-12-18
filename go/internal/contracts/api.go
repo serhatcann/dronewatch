@@ -41,7 +41,7 @@ type TelemetryPoint struct {
 	AltM       float64   `json:"alt_m"`
 }
 
-// Alert is one incident: a row of the alerts table (§3.5), the data of an alert event, and the
+// Alert is one incident: a row of the alerts table, the data of an alert event, and the
 // body of POST /api/alerts/{id}/ack. opened_at, last_breach_at and resolved_at are the device
 // times of the frames that caused them; acknowledged_at and updated_at are server times.
 type Alert struct {

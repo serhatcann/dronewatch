@@ -1,11 +1,11 @@
-// Log filtering, as the server does it for the logs topic (§3.4), so a filter change applies to
+// Log filtering, as the server does it for the logs topic, so a filter change applies to
 // the lines already on screen without waiting for the server.
 
 import type { Level, LogFilter, LogRecord, Source } from "./contracts";
 
 const rank: Record<Level, number> = { DEBUG: 0, INFO: 1, WARN: 2, ERROR: 3, CRITICAL: 4 };
 
-/** The UI's severity choices. Each is a minimum level; Critical means ERROR and CRITICAL (§3.4). */
+/** The UI's severity choices. Each is a minimum level; Critical means ERROR and CRITICAL. */
 export type Severity = "all" | "info" | "warn" | "critical";
 
 const minLevel: Record<Severity, Level | undefined> = {

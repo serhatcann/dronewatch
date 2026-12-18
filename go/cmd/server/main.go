@@ -13,7 +13,7 @@
 //	OFFLINE_AFTER        silence after which a drone is OFFLINE, at least (default 15s)
 //	DELIVER_TIMEOUT      time a new command has to reach its drone (default 30s)
 //	EXEC_TIMEOUT         time a delivered command has to report a result (default 30s)
-//	ALERT_*              alert thresholds (§3.6); see .env.example
+//	ALERT_*              alert thresholds; see .env.example
 package main
 
 import (
@@ -67,7 +67,7 @@ func run(ctx context.Context, args []string, log *slog.Logger) error {
 	}
 }
 
-// seed loads the demo data (PLAN.md Phase 9) for a fleet of SIM_DRONES simulated drones. It
+// seed loads the demo data for a fleet of SIM_DRONES simulated drones. It
 // reads the alert rules serve uses, so the seeded alert history follows the same thresholds.
 func seed(ctx context.Context, dbURL string, log *slog.Logger) error {
 	simDrones, err := config.Int("SIM_DRONES", 1000)
@@ -138,8 +138,8 @@ func loadSettings() (settings, error) {
 }
 
 const (
-	livenessInterval = time.Second      // how often the monitor sweeps (§3.6)
-	commandSweep     = time.Second      // how often expired commands are timed out (§3.6)
+	livenessInterval = time.Second      // how often the monitor sweeps
+	commandSweep     = time.Second      // how often expired commands are timed out
 	loadReportEvery  = 10 * time.Second // how often reportLoad looks at the drop counters
 )
 
@@ -189,7 +189,7 @@ func serve(ctx context.Context, dbURL string, log *slog.Logger) error {
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       120 * time.Second,
-		// No WriteTimeout: the command long-poll (§3.2) holds a response for up to 25 s.
+		// No WriteTimeout: the command long-poll holds a response for up to 25 s.
 	}
 	errc := make(chan error, 1)
 	go func() {

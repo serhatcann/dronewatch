@@ -1,10 +1,10 @@
 // Pure fleet views for the dashboard: the KPIs, the drone list's filters, and the alert feed's
-// order. Everything is derived in the browser from the stores (D-18: no summary endpoint).
+// order. Everything is derived in the browser from the stores (there is no summary endpoint).
 
 import type { Alert, DisplayStatus, DroneView } from "./contracts";
 
 export interface FleetKpis {
-  active: number; // ONLINE drones (PLAN.md §1: "total active" means online)
+  active: number; // ONLINE drones: the spec's "total active" means online
   offline: number;
   warning: number;
   activeAlerts: number; // ACTIVE: open and not yet acknowledged

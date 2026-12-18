@@ -10,15 +10,15 @@ import (
 
 // Last identifies the newest telemetry frame applied to a drone's state: the agent run it came
 // from, its sequence number within that run, and its device time. They are the drone_state
-// columns last_boot_id, last_seq and last_ts (§3.5).
+// columns last_boot_id, last_seq and last_ts.
 type Last struct {
 	BootID string
 	Seq    uint64
 	TS     time.Time
 }
 
-// Newer reports whether frame f of run bootID is newer than the state described by last (§3.6,
-// Ordering). Within one run the sequence number is authoritative, so a device clock that jumps
+// Newer reports whether frame f of run bootID is newer than the state described by last.
+// Within one run the sequence number is authoritative, so a device clock that jumps
 // backwards can't freeze the state. Sequence numbers restart with every run, so across runs
 // device time is the only order there is. A drone with no applied frame accepts its first.
 func Newer(last *Last, bootID string, f contracts.TelemetryFrame) bool {

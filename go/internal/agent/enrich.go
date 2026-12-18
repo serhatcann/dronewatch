@@ -14,8 +14,8 @@ import (
 // log line with a long error text from bloating a batch.
 const maxMessage = 256
 
-// Enricher turns raw events into the self-contained log records of §3.2: it adds the drone's
-// identity, position and firmware, and numbers each record with the run's log seq. That
+// Enricher turns raw events into the self-contained log records the server ingests: it adds the
+// drone's identity, position and firmware, and numbers each record with the run's log seq. That
 // (drone_id, boot_id, seq) is the idempotency key, so it is assigned once, here, and travels
 // unchanged through every retry. Safe for concurrent use.
 type Enricher struct {

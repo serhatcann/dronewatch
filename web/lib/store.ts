@@ -1,7 +1,7 @@
 // Small external stores for live entities (drones, alerts, commands), read with React's
 // useSyncExternalStore. No state library: a Map, a listener set and version-checked writes.
 
-/** Every entity the server pushes carries a version that goes up with each change (§3.4). */
+/** Every entity the server pushes carries a version that goes up with each change. */
 export interface Versioned {
   version: number;
 }

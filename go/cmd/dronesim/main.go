@@ -49,7 +49,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	// drn-9001 and up are reserved for the seed's never-simulated, offline drones (Phase 9).
+	// drn-9001 and up are reserved for the seed's never-simulated, offline drones.
 	if n < 1 || n > 9000 {
 		return errors.New("SIM_DRONES must be between 1 and 9000")
 	}

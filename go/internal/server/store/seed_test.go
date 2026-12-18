@@ -1,6 +1,6 @@
 package store_test
 
-// Integration test for the demo data (PLAN.md Phase 9), against a real PostgreSQL.
+// Integration test for the demo data, against a real PostgreSQL.
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 	"dronewatch/internal/testdb"
 )
 
-// rules are the §3.6 defaults.
+// rules are the default thresholds.
 var rules = []alerts.Rule{
 	{Type: contracts.AlertLowBattery, Trigger: 20, Clear: 25},
 	{Type: contracts.AlertHighMotorTemp, Trigger: 80, Clear: 75},

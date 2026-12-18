@@ -11,7 +11,7 @@
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --font-heading: var(--font-sans);
-  /* Status colors (PLAN.md Phase 10). Always paired with a text label, never color alone. */
+  /* Status colors. Always paired with a text label, never color alone. */
   --color-status-nominal: oklch(0.74 0.16 152);
   --color-status-warning: oklch(0.81 0.16 78);
   --color-status-critical: oklch(0.68 0.21 25);

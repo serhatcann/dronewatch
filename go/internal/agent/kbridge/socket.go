@@ -28,7 +28,7 @@ const (
 	writeTimeout = 5 * time.Second // for the modes sent after each connect
 )
 
-// Socket is the agent's end of kmod's socket (§3.1): one connection for the whole fleet. Run
+// Socket is the agent's end of kmod's socket: one connection for the whole fleet. Run
 // reads it in a single goroutine and hands each event to its device's SocketSource.
 type Socket struct {
 	path  string

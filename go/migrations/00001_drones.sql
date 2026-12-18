@@ -1,4 +1,4 @@
--- Drone registry and each drone's current state (PLAN.md §3.5, §3.6).
+-- Drone registry and each drone's current state.
 
 -- +goose Up
 CREATE TABLE drones (

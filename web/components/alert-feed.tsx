@@ -11,7 +11,7 @@ import { alertTypeLabel, alertUnit, when } from "@/lib/format";
 import { alerts, useStore } from "@/lib/stores";
 import { cn } from "@/lib/utils";
 
-/** There is no sign-in (D-18), so acknowledgements are recorded under one console name. */
+/** There is no sign-in, so acknowledgements are recorded under one console name. */
 const OPERATOR = "console";
 
 /** Open alerts: ACTIVE first, then ACKNOWLEDGED (dimmed) until they resolve; newest first within each. */

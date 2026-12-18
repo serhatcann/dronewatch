@@ -98,7 +98,7 @@ func (s *Store) PendingCommands(ctx context.Context, drone string, now time.Time
 	return cmds, nil
 }
 
-// AckCommand applies an agent's ack, received at `at` (§3.6). DELIVERED starts the result
+// AckCommand applies an agent's ack, received at `at`. DELIVERED starts the result
 // deadline, execDeadline; COMPLETED and FAILED record the result and errMsg. It returns the
 // command, and changed false when it already had that status (a repeated ack). A command that
 // has already ended in another status gives ErrCommandEnded; an unknown one ErrNotFound.

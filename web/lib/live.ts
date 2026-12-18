@@ -1,4 +1,4 @@
-// Parsing WebSocket frames (PLAN.md §3.4). Pure, so Vitest covers it directly.
+// Parsing WebSocket frames. Pure, so Vitest covers it directly.
 
 import type { LiveEvent, LogRecord } from "./contracts";
 

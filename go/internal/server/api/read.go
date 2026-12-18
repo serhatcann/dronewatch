@@ -139,7 +139,7 @@ func (a *API) listAlerts(w http.ResponseWriter, r *http.Request) {
 }
 
 // listLogs serves GET /api/logs?drone=&min_level=&source=&limit=200: the newest log lines that
-// pass the filter, with the same meaning as the logs topic's filter (§3.4).
+// pass the filter, with the same meaning as the logs topic's filter.
 func (a *API) listLogs(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := contracts.LogFilter{Drone: q.Get("drone"), MinLevel: contracts.Level(q.Get("min_level")), Source: contracts.Source(q.Get("source"))}

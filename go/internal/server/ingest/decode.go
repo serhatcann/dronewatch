@@ -1,4 +1,4 @@
-// Package ingest serves POST /v1/ingest (§3.2).
+// Package ingest serves POST /v1/ingest.
 package ingest
 
 import (

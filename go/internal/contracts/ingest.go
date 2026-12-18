@@ -2,7 +2,7 @@ package contracts
 
 import "time"
 
-// Limits on one POST /v1/ingest request (§3.2).
+// Limits on one POST /v1/ingest request.
 const (
 	MaxCompressedBody   = 1 << 20 // bytes on the wire
 	MaxDecompressedBody = 8 << 20 // bytes after gunzip (zip-bomb guard)
@@ -86,7 +86,7 @@ type IngestResponse struct {
 type TelemetryCounts struct {
 	Accepted  int `json:"accepted"`  // stored and applied to the drone's state
 	Duplicate int `json:"duplicate"` // already stored: the idempotency key matched
-	Stale     int `json:"stale"`     // stored as history, but not newer than the state (§3.6)
+	Stale     int `json:"stale"`     // stored as history, but not newer than the state
 }
 
 type LogCounts struct {

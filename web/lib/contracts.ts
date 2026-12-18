@@ -1,5 +1,5 @@
-// Wire types shared with the Go server: a mirror of go/internal/contracts (PLAN.md §3.3–§3.4).
-// Change them only together with the Go side, after changing PLAN.md §3.
+// Wire types shared with the Go server: a mirror of go/internal/contracts.
+// Change them only together with the Go side.
 
 export type Level = "DEBUG" | "INFO" | "WARN" | "ERROR" | "CRITICAL";
 export type Source = "kernel" | "agent";
@@ -121,14 +121,14 @@ export type LiveEvent =
   | { type: "log"; data: LogRecord }
   | { type: "lagged"; data: Lagged };
 
-/** Selects log lines, for the logs topic and GET /api/logs (§3.4). An omitted field matches everything. */
+/** Selects log lines, for the logs topic and GET /api/logs. An omitted field matches everything. */
 export interface LogFilter {
   drone?: string; // a case-insensitive substring of the drone ID
   min_level?: Level;
   source?: Source;
 }
 
-/** A client → server WebSocket message (§3.4). Subscribing to logs again replaces the filter. */
+/** A client → server WebSocket message. Subscribing to logs again replaces the filter. */
 export type ClientMessage =
   | { op: "subscribe"; topic: "fleet" }
   | { op: "subscribe"; topic: "logs"; filter?: LogFilter }

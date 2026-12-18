@@ -1,5 +1,6 @@
-// Package contracts holds the wire types of PLAN.md §3.2–§3.4, shared by the simulator, the
-// server and (mirrored in web/lib/contracts.ts) the web app. Change PLAN.md §3 first.
+// Package contracts holds the wire types of the ingest, command, REST and WebSocket APIs,
+// shared by the simulator, the server and (mirrored in web/lib/contracts.ts) the web app. Change
+// both sides together.
 package contracts
 
 // Level is a log severity: DEBUG < INFO < WARN < ERROR < CRITICAL.
@@ -63,7 +64,7 @@ func (s OpStatus) Valid() bool {
 	return false
 }
 
-// Connectivity is whether the server considers a drone to be reporting (§3.6).
+// Connectivity is whether the server considers a drone to be reporting.
 type Connectivity string
 
 const (
@@ -71,7 +72,7 @@ const (
 	Offline Connectivity = "OFFLINE"
 )
 
-// DisplayStatus is the one status the UI shows for a drone (§3.6).
+// DisplayStatus is the one status the UI shows for a drone.
 type DisplayStatus string
 
 const (
@@ -80,7 +81,7 @@ const (
 	StatusOffline DisplayStatus = "OFFLINE"
 )
 
-// AlertType is what an alert rule watches (§3.6).
+// AlertType is what an alert rule watches.
 type AlertType string
 
 const (
@@ -89,7 +90,7 @@ const (
 	AlertWeakSignal    AlertType = "WEAK_SIGNAL"
 )
 
-// AlertStatus is where an incident is in its lifecycle (§3.6). ACTIVE and ACKNOWLEDGED are open.
+// AlertStatus is where an incident is in its lifecycle. ACTIVE and ACKNOWLEDGED are open.
 type AlertStatus string
 
 const (

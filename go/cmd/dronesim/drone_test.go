@@ -20,7 +20,7 @@ import (
 )
 
 // The simulator's real agent, with the simulator's flight model, must send batches that pass the
-// server's own decoder: the contract test between the two sides of §3.2.
+// server's own decoder: the contract test between the two sides of the ingest API.
 func TestSimulatedDroneShipsBatchesTheServerAccepts(t *testing.T) {
 	var (
 		mu      sync.Mutex

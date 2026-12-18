@@ -1,4 +1,4 @@
-// Package state holds the server's pure state rules (§3.6).
+// Package state holds the server's pure state rules.
 package state
 
 import "dronewatch/internal/contracts"

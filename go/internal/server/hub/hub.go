@@ -1,4 +1,4 @@
-// Package hub fans events out to browser WebSocket clients on /ws (§3.4).
+// Package hub fans events out to browser WebSocket clients on /ws.
 //
 // Each piece of state has one owner, so the hub needs no locks around it:
 //
@@ -148,7 +148,7 @@ func (c *client) wants(ev contracts.Event) bool {
 	return ok && c.logs != nil && matches(*c.logs, l)
 }
 
-// matches reports whether log line l passes filter f (§3.4). f.Drone is lower case.
+// matches reports whether log line l passes filter f. f.Drone is lower case.
 func matches(f contracts.LogFilter, l contracts.LogRecord) bool {
 	if f.Source != "" && l.Source != f.Source {
 		return false

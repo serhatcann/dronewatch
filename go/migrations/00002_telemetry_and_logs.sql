@@ -1,4 +1,4 @@
--- Append-only history (PLAN.md §3.5). The primary key is the idempotency key
+-- Append-only history. The primary key is the idempotency key
 -- (drone_id, boot_id, seq), so a redelivered record is skipped with ON CONFLICT DO NOTHING.
 -- No foreign keys on these hot tables: the ingest path registers the drone first.
 

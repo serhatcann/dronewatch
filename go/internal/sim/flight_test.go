@@ -55,8 +55,8 @@ func TestFlightStaysWithinPhysicalBounds(t *testing.T) {
 	}
 }
 
-// A nominal drone flies and charges in turn, and never crosses an alert threshold (§3.6
-// defaults), so it never raises an alert.
+// A nominal drone flies and charges in turn, and never crosses a default alert
+// threshold, so it never raises an alert.
 func TestNominalDroneNeverBreaches(t *testing.T) {
 	for i := 1; i <= 20; i++ {
 		seen := map[contracts.OpStatus]bool{}

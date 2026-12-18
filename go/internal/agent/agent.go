@@ -227,8 +227,8 @@ func (a *Agent) Flush(ctx context.Context) {
 //
 // Newest first matters after an outage. When frames have piled up, the newest one goes first,
 // alone, so the server's state catches up at once. The older ones follow as backfill, the
-// newest 100 of them per batch, and the server stores them as history (§3.6 treats them as
-// stale). So the server receives frames out of order whenever an outage leaves a backlog.
+// newest 100 of them per batch, and the server stores them as history: they are stale, older
+// than the state. So the server receives frames out of order whenever an outage leaves a backlog.
 func (a *Agent) assemble(now time.Time) (b *contracts.IngestBatch, more bool) {
 	n := contracts.MaxFramesPerBatch
 	if newest, held := a.tel.Peek(); held > 1 && newest > a.newestSent {

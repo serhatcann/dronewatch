@@ -28,7 +28,7 @@ const (
 	maxLongPolls = 10_000
 )
 
-// createCommand queues a command for a drone (§3.3): 202 with the command. The Idempotency-Key
+// createCommand queues a command for a drone: 202 with the command. The Idempotency-Key
 // header is required, and a repeated key returns the command it created the first time, so an
 // operator's retried click doesn't send a second command. Only a new command wakes the drone's
 // long-poll and is published.
@@ -73,7 +73,7 @@ func (a *API) createCommand(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusAccepted, cmd)
 }
 
-// pollCommands is the agent's long-poll (§3.2). It answers at once if the drone has PENDING
+// pollCommands is the agent's long-poll. It answers at once if the drone has PENDING
 // commands within their deadline, and otherwise holds the request until one is created or
 // `wait` (default and maximum 25 s) runs out. A command stays PENDING until it is acknowledged,
 // so a response lost on the way is returned again by the next poll.
@@ -151,7 +151,7 @@ func (a *API) pendingOrWait(ctx context.Context, drone string, expired <-chan ti
 	return nil, false, nil
 }
 
-// ackCommand applies an agent's ack (§3.2, §3.6): 200 with the command when the status was
+// ackCommand applies an agent's ack: 200 with the command when the status was
 // applied or the command already had it; 409 when the command has already ended in another
 // status (for example TIMED_OUT), and the late result is only logged; 404 for an unknown
 // command. Only a real change is published.

@@ -1,12 +1,12 @@
 package contracts
 
-// ServerFrame is every server → client WebSocket message: {"type":"batch","events":[…]} (§3.4).
+// ServerFrame is every server → client WebSocket message: {"type":"batch","events":[…]}.
 type ServerFrame struct {
 	Type   string  `json:"type"` // always "batch"
 	Events []Event `json:"events"`
 }
 
-// Event is one entry of a frame: {"type":"log","data":{…}} (D-14).
+// Event is one entry of a frame: {"type":"log","data":{…}}.
 type Event struct {
 	Type EventType `json:"type"`
 	Data any       `json:"data"`
@@ -15,7 +15,7 @@ type Event struct {
 type EventType string
 
 // The event types the server sends. Telemetry is not an event: drone_state carries the latest
-// values (§3.4).
+// values.
 const (
 	EventDroneState EventType = "drone_state" // topic fleet; Data: DroneView
 	EventAlert      EventType = "alert"       // topic fleet; Data: Alert
@@ -24,7 +24,7 @@ const (
 	EventLagged     EventType = "lagged"      // either topic; Data: Lagged
 )
 
-// Topic is what a client subscribes to (§3.4).
+// Topic is what a client subscribes to.
 type Topic string
 
 const (
@@ -40,7 +40,7 @@ func TopicOf(t EventType) Topic {
 	return TopicFleet
 }
 
-// ClientMessage is every client → server message (§3.4):
+// ClientMessage is every client → server message:
 //
 //	{"op":"subscribe","topic":"fleet"}
 //	{"op":"subscribe","topic":"logs","filter":{"drone":"drn-00","min_level":"WARN","source":"kernel"}}

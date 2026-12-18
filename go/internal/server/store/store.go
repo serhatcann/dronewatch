@@ -1,4 +1,4 @@
-// Package store is the server's PostgreSQL access layer (§3.5).
+// Package store is the server's PostgreSQL access layer.
 package store
 
 import (
@@ -26,6 +26,10 @@ func Open(ctx context.Context, url string, maxConns int32) (*Store, error) {
 		return nil, fmt.Errorf("parse database url: %w", err)
 	}
 	cfg.MaxConns = maxConns
+	// Without it, a request that needs a new connection while the database is unreachable waits
+	// for the operating system's TCP timeout, minutes long: /readyz and the UI's reads would hang
+	// instead of failing.
+	cfg.ConnConfig.ConnectTimeout = 3 * time.Second
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("create pool: %w", err)
@@ -47,7 +51,7 @@ type IngestResult struct {
 	Drone *contracts.DroneView
 }
 
-// Ingest stores one batch in a single transaction (§3.2, Phase 3 steps 0–4):
+// Ingest stores one batch in a single transaction:
 //
 //  0. register the drone if it is new, then lock its drone_state row and its open alerts.
 //     Concurrent batches for one drone queue up on this lock and apply one after another; other
@@ -190,18 +194,18 @@ func writeState(ctx context.Context, tx pgx.Tx, b *contracts.IngestBatch, r stat
 }
 
 // MarkOffline flips to OFFLINE every ONLINE drone that has been silent for longer than
-// max(offlineAfter, 3 × its reporting interval) and returns them (§3.6). Silence is counted from
-// the later of the drone's last ingest and serverStart, so after a server outage no drone is
-// declared dead before it has had a full window to report. The predicate is evaluated under the
+// max(offlineAfter, 3 × its reporting interval) and returns them. Silence is counted from
+// the later of the drone's last ingest and watchingSince, so after a server or database outage no
+// drone is declared dead before it has had a full window to report. The predicate is evaluated under the
 // row lock: an ingest that is refreshing last_seen_at wins, and the drone stays ONLINE.
-func (s *Store) MarkOffline(ctx context.Context, now, serverStart time.Time, offlineAfter time.Duration) ([]contracts.DroneView, error) {
+func (s *Store) MarkOffline(ctx context.Context, now, watchingSince time.Time, offlineAfter time.Duration) ([]contracts.DroneView, error) {
 	rows, err := s.pool.Query(ctx, `
 		UPDATE drone_state SET connectivity = 'OFFLINE', version = version + 1, updated_at = $1::timestamptz
 		WHERE connectivity = 'ONLINE'
 		  AND GREATEST(last_seen_at, $2::timestamptz) < $1::timestamptz - GREATEST(
 		        $3::float8 * interval '1 second',
 		        3 * COALESCE(reporting_interval_ms, 0) * interval '1 millisecond')
-		RETURNING drone_id`, now, serverStart, offlineAfter.Seconds())
+		RETURNING drone_id`, now, watchingSince, offlineAfter.Seconds())
 	if err != nil {
 		return nil, fmt.Errorf("mark offline: %w", err)
 	}

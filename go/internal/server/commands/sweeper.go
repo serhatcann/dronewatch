@@ -19,7 +19,7 @@ type Publisher interface {
 }
 
 // Sweeper ends the commands whose deadline has passed: PENDING ones that no agent picked up,
-// and DELIVERED ones that never reported a result. Both become TIMED_OUT (§3.6).
+// and DELIVERED ones that never reported a result. Both become TIMED_OUT.
 type Sweeper struct {
 	Store    Store
 	Pub      Publisher

@@ -5,7 +5,7 @@
 //
 // Why a mutex and not a lock-free structure: each drone has two or three producers and one
 // consumer, and a critical section is a copy into a slice slot, so the lock is almost never
-// contended. A lock-free ring would add memory-ordering risk for no measurable gain (D-20).
+// contended. A lock-free ring would add memory-ordering risk for no measurable gain.
 package queue
 
 import (

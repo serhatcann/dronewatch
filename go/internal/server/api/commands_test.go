@@ -154,7 +154,7 @@ func (e *env) sweep() int {
 
 const rtb = `{"type":"RETURN_TO_BASE"}`
 
-// Phase 7's test: a repeated POST with the same Idempotency-Key, even many at once, creates one
+// A repeated POST with the same Idempotency-Key, even many at once, creates one
 // command and returns it every time.
 func TestCreateIsIdempotentPerKey(t *testing.T) {
 	e := newEnv(t, nil)
@@ -202,7 +202,7 @@ func TestCreateIsIdempotentPerKey(t *testing.T) {
 	}
 }
 
-// A command's life through the agent endpoints (§3.6): it is delivered again until acknowledged,
+// A command's life through the agent endpoints: it is delivered again until acknowledged,
 // then DELIVERED, then COMPLETED. A repeated ack is a no-op, and an ack for another status after
 // the end is a 409.
 func TestCommandLifecycle(t *testing.T) {
@@ -289,7 +289,7 @@ func TestLongPoll(t *testing.T) {
 	}
 }
 
-// Phase 7's sweeper and late-ack tests: each deadline (delivery, then result) ends its command
+// The sweeper and late acks: each deadline (delivery, then result) ends its command
 // TIMED_OUT, an expired command is no longer handed out, and an ack that arrives afterwards gets
 // 409.
 func TestSweeperTimesOutCommandsAndLateAcksGet409(t *testing.T) {

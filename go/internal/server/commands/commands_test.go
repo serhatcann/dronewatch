@@ -16,7 +16,7 @@ const (
 	timedOut  = contracts.CommandTimedOut
 )
 
-// The §3.6 command table, every (from, to) pair: true where the transition is allowed.
+// The command state table, every (from, to) pair: true where the transition is allowed.
 func TestStateMachine(t *testing.T) {
 	all := []contracts.CommandStatus{pending, delivered, completed, failed, timedOut}
 	allowed := map[[2]contracts.CommandStatus]bool{

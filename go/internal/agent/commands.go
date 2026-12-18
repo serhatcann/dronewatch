@@ -17,7 +17,7 @@ import (
 
 // The command loop's limits.
 const (
-	pollWait         = 25 * time.Second // how long the server may hold a poll (§3.2)
+	pollWait         = 25 * time.Second // how long the server may hold a poll
 	pollTimeout      = pollWait + 10*time.Second
 	ackTimeout       = 10 * time.Second
 	ackAttempts      = 4               // then the server's deadline decides the command's fate

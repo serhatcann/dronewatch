@@ -1,4 +1,4 @@
-// Package shipper delivers batches to POST /v1/ingest (§3.2) with at-least-once semantics.
+// Package shipper delivers batches to POST /v1/ingest with at-least-once semantics.
 //
 // A batch is encoded once. Every retry sends those same bytes, so the idempotency keys
 // (drone_id, boot_id, seq) and the batch_id never change, and the server's ON CONFLICT DO
@@ -23,13 +23,19 @@ import (
 	"dronewatch/internal/contracts"
 )
 
+// defaultBackoffMax stays below the server's offline window (OFFLINE_AFTER, 15 s), so a healthy
+// drone that is retrying still reaches the server within it. With 30 s, a server restart after an
+// outage marked a quarter of the fleet OFFLINE: their next retry came after the server's
+// startup grace had ended.
+const defaultBackoffMax = 10 * time.Second
+
 // Config sets up a Shipper. Only URL and Client are required.
 type Config struct {
 	URL            string         // the full ingest URL
 	Client         *http.Client   // shared by every drone of the process (see NewTransport)
 	AttemptTimeout time.Duration  // per HTTP attempt; default 10 s
 	BackoffBase    time.Duration  // first retry ceiling; default 500 ms
-	BackoffMax     time.Duration  // ceiling for every later retry; default 30 s
+	BackoffMax     time.Duration  // ceiling for every later retry; default 10 s (see defaultBackoffMax)
 	Rand           func() float64 // in [0, 1); default math/rand/v2. Tests pass a fixed one
 	Log            *slog.Logger   // one line per failed attempt; default discards
 }
@@ -55,7 +61,7 @@ func New(cfg Config) *Shipper {
 		cfg.BackoffBase = 500 * time.Millisecond
 	}
 	if cfg.BackoffMax <= 0 {
-		cfg.BackoffMax = 30 * time.Second
+		cfg.BackoffMax = defaultBackoffMax
 	}
 	if cfg.Rand == nil {
 		cfg.Rand = rand.Float64

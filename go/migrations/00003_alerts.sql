@@ -1,4 +1,4 @@
--- Alert incidents (PLAN.md §3.5, §3.6): one row per incident, written by ingest and acknowledged
+-- Alert incidents: one row per incident, written by ingest and acknowledged
 -- by operators.
 
 -- +goose Up

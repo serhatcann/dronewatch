@@ -1,4 +1,4 @@
--- Operator commands (PLAN.md §3.5, §3.6).
+-- Operator commands.
 
 -- +goose Up
 CREATE TABLE commands (

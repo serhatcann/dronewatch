@@ -10,8 +10,8 @@ import (
 	"dronewatch/internal/contracts"
 )
 
-// The model's constants. A nominal drone stays inside every alert threshold (§3.6 defaults:
-// battery 20 %, motor 80 °C, signal −90 dBm).
+// The model's constants. A nominal drone stays inside every default alert threshold
+// (battery 20 %, motor 80 °C, signal −90 dBm).
 const (
 	drainPerSec  = 0.05 // battery % per second in flight: from 100 % to returnAtPct in about 23 min
 	chargePerSec = 0.5  // battery % per second on the charger: back to full in about 2.5 min

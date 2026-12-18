@@ -1,4 +1,4 @@
-// The one live connection to /ws (PLAN.md §3.4), shared by the whole app. It subscribes to the
+// The one live connection to /ws, shared by the whole app. It subscribes to the
 // fleet topic, and to logs while a log view wants them; reconnects with backoff and jitter;
 // subscribes again after every reconnect; and hands each frame to the stores in one go.
 //
@@ -166,7 +166,7 @@ export function subscribeLogs(filter: LogFilter, onLines: (lines: LogRecord[]) =
   };
 }
 
-/** Changes the log subscription's filter on the server: subscribing again replaces it (§3.4). */
+/** Changes the log subscription's filter on the server: subscribing again replaces it. */
 export function setLogFilter(filter: LogFilter): void {
   if (!logSub) return;
   logSub.filter = filter;

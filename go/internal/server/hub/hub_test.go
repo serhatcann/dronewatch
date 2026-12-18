@@ -191,7 +191,7 @@ func TestPublishNeverBlocks(t *testing.T) {
 	}
 }
 
-// §3.4's log filter: each field optional, drone a case-insensitive substring.
+// The logs topic's filter: each field optional, drone a case-insensitive substring.
 func TestLogFilterMatching(t *testing.T) {
 	line := contracts.LogRecord{DroneID: "drn-0042", Source: contracts.SourceKernel, Level: contracts.LevelWarn}
 	tests := []struct {
@@ -310,7 +310,7 @@ func TestSubscriptionsSelectWhatAClientGets(t *testing.T) {
 	}
 }
 
-// Phase 8's test: a client that stops taking events doesn't slow the publisher or the other
+// A client that stops taking events doesn't slow the publisher or the other
 // clients. Its outbox fills, the rest of its events are dropped and counted, and its next frame
 // starts with a lagged event so it can refetch. The stalled client is registered directly: an
 // outbox that no writer drains is what Run sees when a browser stops reading and its writer is

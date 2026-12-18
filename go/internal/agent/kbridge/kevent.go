@@ -1,5 +1,5 @@
 // Package kbridge brings kernel events into the agent. KEvent mirrors struct kevent in
-// kmod/include/kevent.h (§3.1). Socket reads them from the C emulator (kmod) over its Unix
+// kmod/include/kevent.h. Socket reads them from the C emulator (kmod) over its Unix
 // socket.
 package kbridge
 
@@ -42,7 +42,7 @@ type KEvent struct {
 	Message     string
 }
 
-// Severity maps a kernel level onto the five agent levels (§3.1).
+// Severity maps a kernel level onto the five agent levels.
 func (l KLevel) Severity() contracts.Level {
 	switch l {
 	case KLvlEmerg, KLvlAlert, KLvlCrit:

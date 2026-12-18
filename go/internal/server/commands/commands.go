@@ -1,4 +1,4 @@
-// Package commands holds the command service's rules (§3.6): which status changes are allowed,
+// Package commands holds the command service's rules: which status changes are allowed,
 // which commands are well formed, the Notifier that wakes the agents' long-polls, and the
 // Sweeper that times commands out. The store applies the rules with conditional UPDATEs, and
 // the api package serves the endpoints.
@@ -13,7 +13,7 @@ import (
 	"dronewatch/internal/contracts"
 )
 
-// From lists the statuses a command may move to `to` from (§3.6):
+// From lists the statuses a command may move to `to` from:
 //
 //	PENDING              → DELIVERED            the agent acknowledged receipt
 //	PENDING or DELIVERED → COMPLETED or FAILED  the agent reported a result

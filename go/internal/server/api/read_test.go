@@ -1,6 +1,6 @@
 package api_test
 
-// Integration tests for the read endpoints of §3.3, against a real PostgreSQL. Rows are inserted
+// Integration tests for the UI's read endpoints, against a real PostgreSQL. Rows are inserted
 // directly: what is under test is the queries, not the ingest path that writes them.
 
 import (
@@ -144,7 +144,7 @@ func TestCommandHistory(t *testing.T) {
 	}
 }
 
-// The log backlog filters like the logs topic (§3.4) and returns the newest lines first.
+// The log backlog filters like the logs topic and returns the newest lines first.
 func TestLogBacklog(t *testing.T) {
 	e := newEnv(t, nil)
 	lines := []struct {

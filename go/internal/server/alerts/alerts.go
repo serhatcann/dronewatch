@@ -1,4 +1,4 @@
-// Package alerts holds the alert rules and their pure evaluation (§3.6).
+// Package alerts holds the alert rules and their pure evaluation.
 package alerts
 
 import (
@@ -59,7 +59,7 @@ func (r Rule) worse(a, b float64) float64 {
 	return min(a, b)
 }
 
-// RulesFromEnv reads the thresholds of the three rules, with the §3.6 defaults, and checks that
+// RulesFromEnv reads the thresholds of the three rules, with their defaults, and checks that
 // each clear threshold sits on the safe side of its trigger.
 func RulesFromEnv() ([]Rule, error) {
 	specs := []struct {

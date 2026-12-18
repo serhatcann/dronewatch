@@ -9,7 +9,7 @@ describe("logFilter", () => {
     expect(logFilter("all", "all", "  ")).toEqual({});
     expect(logFilter("info", "kernel", "")).toEqual({ min_level: "INFO", source: "kernel" });
     expect(logFilter("warn", "agent", " 0042 ")).toEqual({ min_level: "WARN", source: "agent", drone: "0042" });
-    // Critical means ERROR and above (§3.4).
+    // Critical means ERROR and above.
     expect(logFilter("critical", "all", "")).toEqual({ min_level: "ERROR" });
   });
 });

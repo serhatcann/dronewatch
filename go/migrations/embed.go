@@ -1,4 +1,4 @@
-// Package migrations embeds the SQL migrations (PLAN.md §3.5) in the server binary, so
+// Package migrations embeds the SQL migrations in the server binary, so
 // `server migrate` needs no files next to it.
 package migrations
 

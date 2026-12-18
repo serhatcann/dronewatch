@@ -1,8 +1,8 @@
 /*
- * kevent.h: the kernel event ABI shared by the C emulator and the Go agent (PLAN.md §3.1).
+ * kevent.h: the kernel event ABI shared by the C emulator and the Go agent.
  *
  * FROZEN. The Go decoder (go/internal/agent/kbridge) reads these bytes field by field, so
- * any change here is a contract change: update PLAN.md §3.1 first, then both sides.
+ * any change here is a contract change: update both sides together.
  */
 #ifndef DRONEWATCH_KEVENT_H
 #define DRONEWATCH_KEVENT_H

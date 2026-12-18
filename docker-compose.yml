@@ -1,7 +1,7 @@
 # The whole stack: `docker compose up --build`, then open http://localhost:3000.
 #
 # Works without a .env file: every setting has its default here as ${VAR:-default}, and
-# .env.example documents the overrides. Startup order (PLAN.md Phase 1):
+# .env.example documents the overrides. Startup order:
 #   postgres (healthy) -> init (migrate + seed, completes) -> server (healthy) -> dronesim, web -> gateway
 #   kmod (healthy: its socket exists) -> dronesim
 
@@ -13,7 +13,7 @@ x-server-build: &server-build
 
 x-database-url: &database-url "postgres://${POSTGRES_USER:-dronewatch}:${POSTGRES_PASSWORD:-dronewatch-dev-only}@postgres:5432/${POSTGRES_DB:-dronewatch}?sslmode=disable"
 
-# The alert thresholds (PLAN.md §3.6). The seed in init reads them too, so the seeded alert
+# The alert thresholds. The seed in init reads them too, so the seeded alert
 # history follows the same rules as live ingest.
 x-alert-rules: &alert-rules
   ALERT_LOW_BATTERY_TRIGGER_PCT: ${ALERT_LOW_BATTERY_TRIGGER_PCT:-20}
@@ -42,7 +42,7 @@ services:
       retries: 30
     restart: unless-stopped
 
-  # Runs once: applies migrations, then loads the demo data (Phase 9), then exits. The seed skips a
+  # Runs once: applies migrations, then loads the demo data, then exits. The seed skips a
   # database it has already seeded; `make reset` starts over.
   init:
     build: *server-build
