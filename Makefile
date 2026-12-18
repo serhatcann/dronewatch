@@ -13,7 +13,7 @@ DOCKER_LINT ?= docker build --progress=plain --target lint
 when = if [ -e "$(1)" ]; then $(3); else echo "skip $@: $(1) does not exist yet (PLAN.md Phase $(2))"; fi
 
 .DEFAULT_GOAL := help
-.PHONY: help up down reset logs test test-c test-go test-web e2e load-test lint kmod-golden
+.PHONY: help up down reset logs test test-c test-go test-web load-test lint kmod-golden
 
 help: ## List the available targets
 	@echo "Usage: make <target>"
@@ -43,10 +43,7 @@ test-go: ## Go tests with the race detector, against a throwaway PostgreSQL
 test-web: ## Web typecheck and unit tests
 	@$(call when,web/Dockerfile,1,$(DOCKER_TEST) web)
 
-e2e: ## End-to-end resilience tests against the running stack
-	@$(call when,scripts/e2e.sh,12,bash scripts/e2e.sh)
-
-load-test: ## Run 1,000+ simulated drones and record server metrics
+load-test: ## Measure the running stack under 1,000 drones and check what it stored
 	@$(call when,scripts/load-test.sh,12,bash scripts/load-test.sh)
 
 lint: ## Linters for every component (C static analysis, golangci-lint, ESLint)

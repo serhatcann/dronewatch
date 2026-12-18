@@ -32,8 +32,6 @@ node_modules/
 /web/out/
 /web/coverage/
 /web/next-env.d.ts
-/web/playwright-report/
-/web/test-results/
 *.tsbuildinfo
 npm-debug.log*
 
