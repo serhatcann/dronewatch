@@ -74,7 +74,7 @@ func (s *Store) ListCommands(ctx context.Context, droneID string, limit int) ([]
 
 // TelemetryHistory averages a drone's frames with device time in [from, to) into buckets of
 // width bucket, aligned to from, oldest first. A bucket with no frames is left out. The caller
-// sizes bucket so the number of buckets stays small.
+// keeps the number of buckets small.
 func (s *Store) TelemetryHistory(ctx context.Context, droneID string, from, to time.Time, bucket time.Duration) ([]contracts.TelemetryPoint, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT date_bin($2::float8 * interval '1 second', ts, $3::timestamptz) AS bucket,

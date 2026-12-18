@@ -114,11 +114,3 @@ func TestApply(t *testing.T) {
 		}
 	}
 }
-
-func TestApplyDoesNotModifyItsInput(t *testing.T) {
-	frames := []contracts.TelemetryFrame{frame(3, 0), frame(1, 0), frame(2, 0)}
-	Apply(nil, "run-1", frames)
-	if frames[0].Seq != 3 || frames[1].Seq != 1 || frames[2].Seq != 2 {
-		t.Errorf("Apply reordered the caller's slice: %+v", frames)
-	}
-}

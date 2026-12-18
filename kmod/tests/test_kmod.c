@@ -68,7 +68,7 @@ static int terminated(const struct kevent *ev)
 
 static void test_seq_increases_per_device(void)
 {
-	for (uint32_t mode = 0; mode < KMODE_SILENT; mode++) {
+	for (uint32_t mode = 0; mode < KMODE_COUNT; mode++) {
 		int n;
 		struct kevent *evs = run(mode, 7, 30, &n);
 
@@ -149,15 +149,6 @@ static void test_burst_is_mostly_debug_with_errors(void)
 	CHECK(n > 9000 && n < 11000, "%d events in 5 s; want about 2000/s", n);
 	CHECK(lv[KLVL_ERR] > 0 && lv[KLVL_ERR] < n / 20, "%d ERR of %d", lv[KLVL_ERR], n);
 	CHECK(lv[KLVL_DEBUG] + lv[KLVL_ERR] == n, "burst emitted other levels");
-	free(evs);
-}
-
-static void test_silent_emits_nothing(void)
-{
-	int n;
-	struct kevent *evs = run(KMODE_SILENT, 19, 60, &n);
-
-	CHECK(n == 0, "silent emitted %d events", n);
 	free(evs);
 }
 
@@ -252,7 +243,6 @@ int main(void)
 	test_nominal_is_sparse_and_quiet();
 	test_anomalous_sequences_share_a_flow_id();
 	test_burst_is_mostly_debug_with_errors();
-	test_silent_emits_nothing();
 	test_tick_respects_max();
 	test_message_is_truncated_and_terminated();
 	test_full_socket_drops_and_leaves_a_gap();

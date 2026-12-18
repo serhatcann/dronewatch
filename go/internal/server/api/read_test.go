@@ -28,51 +28,24 @@ func (e *env) get(path string, out any) int {
 	return e.do(http.MethodGet, path, "", nil, out)
 }
 
-func rfc(t time.Time) string { return t.UTC().Format(time.RFC3339) }
-
-// History is averaged into date_bin buckets aligned to from, and the bucket widens so that a
-// long range still comes back as at most 500 points.
+// History is the last hour, averaged into 10 s buckets.
 func TestTelemetryHistory(t *testing.T) {
 	e := newEnv(t, nil)
-	// drn-0001: a frame every 2 s for the 30 minutes before t0, motor temperature = frame number.
+	// A frame every 2 s for the 30 minutes before t0 (the API's clock), motor temperature = frame
+	// number; and one frame from two hours ago, outside the window.
 	e.exec(`INSERT INTO telemetry (drone_id, boot_id, seq, ts, received_at, lat, lon, alt_m, battery_pct, signal_dbm, motor_temp_c, op_status)
 		SELECT 'drn-0001', $1, g, $2::timestamptz + g * interval '2 seconds', now(), 52, 4, 100, 80, -60, g, 'IN_FLIGHT'
 		FROM generate_series(0, 899) g`, bootA, t0.Add(-30*time.Minute))
-	// drn-0002: a frame a minute for a day.
-	day := t0.Add(-48 * time.Hour)
 	e.exec(`INSERT INTO telemetry (drone_id, boot_id, seq, ts, received_at, lat, lon, alt_m, battery_pct, signal_dbm, motor_temp_c, op_status)
-		SELECT 'drn-0002', $1, g, $2::timestamptz + g * interval '1 minute', now(), 52, 4, 100, 80, -60, 40, 'IN_FLIGHT'
-		FROM generate_series(0, 1439) g`, bootA, day)
+		VALUES ('drn-0001', $1, 1000, $2, now(), 52, 4, 100, 80, -60, 40, 'IN_FLIGHT')`, bootA, t0.Add(-2*time.Hour))
 
 	var points []contracts.TelemetryPoint
-	path := fmt.Sprintf("/api/drones/drn-0001/telemetry?from=%s&to=%s&bucket=10s", rfc(t0.Add(-30*time.Minute)), rfc(t0))
-	if code := e.get(path, &points); code != http.StatusOK {
-		t.Fatalf("GET %s = %d", path, code)
+	if code := e.get("/api/drones/drn-0001/telemetry", &points); code != http.StatusOK {
+		t.Fatalf("GET telemetry = %d", code)
 	}
 	// 30 minutes of 10 s buckets, 5 frames each: the first averages frames 0–4.
 	if len(points) != 180 || !points[0].TS.Equal(t0.Add(-30*time.Minute)) || points[0].MotorTempC != 2 || points[1].MotorTempC != 7 {
 		t.Fatalf("got %d points, first %+v; want 180 from t0-30m, averaging 5 frames each", len(points), points[0])
-	}
-
-	// No from or to: the last hour before now, which holds the same 30 minutes.
-	if code := e.get("/api/drones/drn-0001/telemetry", &points); code != http.StatusOK || len(points) != 180 {
-		t.Errorf("default range: %d, %d points; want 200 and 180", code, len(points))
-	}
-
-	// A day in 10 s buckets would be 8,640 points: the bucket widens to keep it to 500.
-	path = fmt.Sprintf("/api/drones/drn-0002/telemetry?from=%s&to=%s&bucket=10s", rfc(day), rfc(day.Add(24*time.Hour)))
-	if code := e.get(path, &points); code != http.StatusOK || len(points) == 0 || len(points) > 500 {
-		t.Fatalf("a day of history: %d, %d points; want 200 and at most 500", code, len(points))
-	}
-	if step := points[1].TS.Sub(points[0].TS); step < 172*time.Second {
-		t.Errorf("bucket = %v; want it widened to at least a day / 500", step)
-	}
-
-	for _, bad := range []string{"?from=yesterday", "?bucket=10ms", "?from=" + rfc(t0) + "&to=" + rfc(t0.Add(-time.Hour)),
-		"?from=" + rfc(t0.Add(-8*24*time.Hour)) + "&to=" + rfc(t0)} {
-		if code := e.get("/api/drones/drn-0001/telemetry"+bad, nil); code != http.StatusBadRequest {
-			t.Errorf("telemetry%s = %d; want 400", bad, code)
-		}
 	}
 }
 

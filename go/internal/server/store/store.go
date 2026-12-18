@@ -53,9 +53,9 @@ type IngestResult struct {
 
 // Ingest stores one batch in a single transaction:
 //
-//  0. register the drone if it is new, then lock its drone_state row and its open alerts.
-//     Concurrent batches for one drone queue up on this lock and apply one after another; other
-//     drones don't wait.
+//  0. register the drone if it is new and record its firmware, then lock its drone_state row and
+//     its open alerts. Concurrent batches for one drone queue up on this lock and apply one after
+//     another; other drones don't wait.
 //  1. insert the logs, skipping those already stored (the idempotency key is the primary key);
 //  2. insert the telemetry the same way, which yields the frames that are new;
 //  3. run state.Apply on the new frames: only a frame newer than the state may change it. Then
@@ -66,7 +66,7 @@ type IngestResult struct {
 func (s *Store) Ingest(ctx context.Context, b *contracts.IngestBatch, rules []alerts.Rule, receivedAt time.Time) (IngestResult, error) {
 	var res IngestResult
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		cur, err := lockDrone(ctx, tx, b.DroneID)
+		cur, err := lockDrone(ctx, tx, b.DroneID, firmwareOf(b))
 		if err != nil {
 			return err
 		}
@@ -107,6 +107,15 @@ func (s *Store) Ingest(ctx context.Context, b *contracts.IngestBatch, rules []al
 	return res, nil
 }
 
+// firmwareOf is the firmware version the batch's logs report, or "" when it has none. The agent
+// stamps the same version on every record it sends.
+func firmwareOf(b *contracts.IngestBatch) string {
+	if len(b.Logs) == 0 {
+		return ""
+	}
+	return b.Logs[0].FirmwareVer
+}
+
 // lockedDrone is a drone's state as read under its row lock.
 type lockedDrone struct {
 	connectivity contracts.Connectivity
@@ -114,24 +123,27 @@ type lockedDrone struct {
 	openAlerts   []contracts.Alert // ACTIVE and ACKNOWLEDGED, at most one per type
 }
 
-// lockDrone registers the drone if it is new, then locks its drone_state row and its open
-// alerts until the transaction ends. A new drone starts OFFLINE with no frames, so its first
-// batch flips it ONLINE like any other reconnect. The four statements share one round trip.
+// lockDrone registers the drone if it is new and records the firmware its logs report, then
+// locks its drone_state row and its open alerts until the transaction ends. A new drone starts
+// OFFLINE with no frames, so its first batch flips it ONLINE like any other reconnect. The five
+// statements share one round trip.
 //
 // Locking the open alerts serialises this batch with an operator's acknowledgement of one of
 // them (Store.AckAlert): whichever comes second sees the other's result. Locks are always
 // taken in this order, drone_state first, and the acknowledgement locks only its alert row, so
 // the two can't deadlock.
-func lockDrone(ctx context.Context, tx pgx.Tx, id string) (lockedDrone, error) {
+func lockDrone(ctx context.Context, tx pgx.Tx, id, firmware string) (lockedDrone, error) {
 	batch := &pgx.Batch{}
 	batch.Queue(`INSERT INTO drones (id, name) VALUES ($1, $1) ON CONFLICT (id) DO NOTHING`, id)
+	// Writes only when the version changed, so a steady drone costs an index lookup, not a write.
+	batch.Queue(`UPDATE drones SET firmware_ver = $2 WHERE id = $1 AND $2 <> '' AND firmware_ver IS DISTINCT FROM $2`, id, firmware)
 	batch.Queue(`INSERT INTO drone_state (drone_id, connectivity) VALUES ($1, 'OFFLINE') ON CONFLICT (drone_id) DO NOTHING`, id)
 	batch.Queue(`SELECT connectivity, last_boot_id::text, last_seq, last_ts FROM drone_state WHERE drone_id = $1 FOR UPDATE`, id)
 	batch.Queue(`SELECT `+alertColumns+` FROM alerts WHERE drone_id = $1 AND status <> 'RESOLVED' FOR UPDATE`, id)
 	results := tx.SendBatch(ctx, batch)
 	defer func() { _ = results.Close() }()
 
-	for range 2 {
+	for range 3 {
 		if _, err := results.Exec(); err != nil {
 			return lockedDrone{}, fmt.Errorf("register drone: %w", err)
 		}

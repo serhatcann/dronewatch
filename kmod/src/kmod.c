@@ -4,8 +4,7 @@
  * Each device draws its events from a small table for its mode:
  *   nominal    sparse DEBUG/INFO/NOTICE, about NOMINAL_RATE events/s;
  *   anomalous  the nominal background plus WARN -> ERR -> CRIT sequences that share a flow_id;
- *   burst      BURST_RATE DEBUG lines per second with ERR mixed in;
- *   silent     nothing.
+ *   burst      BURST_RATE DEBUG lines per second with ERR mixed in.
  * Every device has its own seeded random state, so a test run is deterministic.
  */
 #include <errno.h>
@@ -203,10 +202,8 @@ int kdev_tick(struct kdev *d, uint64_t now_ns, uint64_t dt_ns, struct kevent *ou
 		emit_random(d, &b, nominal, ARRAY_LEN(nominal), NOMINAL_RATE, dt_ns);
 		anomaly_tick(d, &b, dt_ns);
 		break;
-	case KMODE_BURST:
+	default:  /* KMODE_BURST */
 		emit_random(d, &b, burst, ARRAY_LEN(burst), BURST_RATE, dt_ns);
-		break;
-	default:  /* KMODE_SILENT */
 		break;
 	}
 	return b.n;

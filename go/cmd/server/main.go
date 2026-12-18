@@ -9,7 +9,6 @@
 //
 //	DB_MAX_CONNS         database pool size (default 20)
 //	INGEST_MAX_INFLIGHT  ingest transactions allowed at once, below DB_MAX_CONNS (default 16)
-//	INGEST_TIMEOUT       time one ingest transaction may take (default 10s)
 //	OFFLINE_AFTER        silence after which a drone is OFFLINE, at least (default 15s)
 //	DELIVER_TIMEOUT      time a new command has to reach its drone (default 30s)
 //	EXEC_TIMEOUT         time a delivered command has to report a result (default 30s)
@@ -98,7 +97,7 @@ func seed(ctx context.Context, dbURL string, log *slog.Logger) error {
 // settings are serve's tunables, read from the environment.
 type settings struct {
 	maxConns, maxInflight       int
-	ingestTimeout, offlineAfter time.Duration
+	offlineAfter                time.Duration
 	deliverTimeout, execTimeout time.Duration
 	rules                       []alerts.Rule
 }
@@ -112,9 +111,6 @@ func loadSettings() (settings, error) {
 		return st, err
 	}
 	if st.maxInflight, err = config.Int("INGEST_MAX_INFLIGHT", 16); err != nil {
-		return st, err
-	}
-	if st.ingestTimeout, err = config.Duration("INGEST_TIMEOUT", 10*time.Second); err != nil {
 		return st, err
 	}
 	if st.offlineAfter, err = config.Duration("OFFLINE_AFTER", 15*time.Second); err != nil {
@@ -141,6 +137,7 @@ const (
 	livenessInterval = time.Second      // how often the monitor sweeps
 	commandSweep     = time.Second      // how often expired commands are timed out
 	loadReportEvery  = 10 * time.Second // how often reportLoad looks at the drop counters
+	ingestTimeout    = 10 * time.Second // the longest one ingest transaction may take
 )
 
 func serve(ctx context.Context, dbURL string, log *slog.Logger) error {
@@ -165,7 +162,7 @@ func serve(ctx context.Context, dbURL string, log *slog.Logger) error {
 		StartedAt: clk.Now(), OfflineAfter: st.offlineAfter, Interval: livenessInterval,
 	}
 	sweeper := &commands.Sweeper{Store: db, Pub: h, Clock: clk, Log: log, Interval: commandSweep}
-	ingestHandler := ingest.NewHandler(db, h, clk, log, st.rules, st.maxInflight, st.ingestTimeout)
+	ingestHandler := ingest.NewHandler(db, h, clk, log, st.rules, st.maxInflight, ingestTimeout)
 
 	// The background workers stop when the server shuts down, and serve waits for them.
 	bgCtx, stopBackground := context.WithCancel(context.Background())

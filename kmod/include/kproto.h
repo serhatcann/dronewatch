@@ -17,7 +17,7 @@
 #define KMOD_SOCKET_PATH "/run/kmod/kmod.sock"
 
 /* A device's mode, set by the agent: an ioctl-style knob. */
-enum { KMODE_NOMINAL, KMODE_ANOMALOUS, KMODE_BURST, KMODE_SILENT, KMODE_COUNT };
+enum { KMODE_NOMINAL, KMODE_ANOMALOUS, KMODE_BURST, KMODE_COUNT };
 
 /* kmod -> agent: one message per event. Device n is drone drn-(n+1). */
 struct kframe {

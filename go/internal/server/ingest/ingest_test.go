@@ -27,7 +27,7 @@ var now = time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
 
 func validBatch() contracts.IngestBatch {
 	return contracts.IngestBatch{
-		DroneID: "drn-0001", BootID: bootID, SentAt: now,
+		DroneID: "drn-0001", BootID: bootID,
 		Telemetry: []contracts.TelemetryFrame{{Seq: 1, TS: now, Lat: 52.37, Lon: 4.89, AltM: 120, BatteryPct: 80,
 			SignalDBM: -65, MotorTempC: 45, OpStatus: contracts.OpInFlight, ReportingIntervalMS: 2000}},
 		Logs: []contracts.LogRecord{{DroneID: "drn-0001", BootID: bootID, Seq: 1, TS: now,

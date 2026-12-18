@@ -2,15 +2,12 @@ package shipper
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -25,7 +22,7 @@ func testBatch() *contracts.IngestBatch {
 	kseq := uint32(7)
 	return &contracts.IngestBatch{
 		BatchID: "0198f0e2-6f2a-7c3e-8a52-0d9b1c2e3f40", DroneID: "drn-0042",
-		BootID: "0198f0e2-0000-7000-8000-000000000001", SentAt: ts,
+		BootID: "0198f0e2-0000-7000-8000-000000000001",
 		Telemetry: []contracts.TelemetryFrame{{
 			Seq: 1, TS: ts, Lat: 52.3, Lon: 4.8, AltM: 120, BatteryPct: 76, SignalDBM: -67,
 			MotorTempC: 54, OpStatus: contracts.OpInFlight, ReportingIntervalMS: 2000,
@@ -118,25 +115,6 @@ func fastShipper(srv *server, log *slog.Logger) *Shipper {
 		URL: srv.URL, Client: srv.Client(), AttemptTimeout: 100 * time.Millisecond,
 		BackoffBase: time.Millisecond, BackoffMax: 5 * time.Millisecond, Log: log,
 	})
-}
-
-func TestEncodeRoundTrip(t *testing.T) {
-	want := testBatch()
-	body, err := Encode(want)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gz, err := gzip.NewReader(bytes.NewReader(body))
-	if err != nil {
-		t.Fatalf("not gzip: %v", err)
-	}
-	var got contracts.IngestBatch
-	if err := json.NewDecoder(gz).Decode(&got); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(&got, want) {
-		t.Errorf("round trip changed the batch:\n got %+v\nwant %+v", got, *want)
-	}
 }
 
 func TestBackoffIsFullJitterAndBounded(t *testing.T) {

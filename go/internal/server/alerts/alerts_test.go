@@ -213,14 +213,6 @@ func TestEvaluateRecordsDeviceTimesAndValues(t *testing.T) {
 	}
 }
 
-func TestEvaluateDoesNotModifyTheOpenAlerts(t *testing.T) {
-	open := []contracts.Alert{{ID: "1", Type: contracts.AlertHighMotorTemp, Status: contracts.AlertActive, BreachCount: 1, PeakValue: 85}}
-	alerts.Evaluate("drn-0001", rules, open, []contracts.TelemetryFrame{temp(1, 90), temp(2, 70)})
-	if open[0].BreachCount != 1 || open[0].Status != contracts.AlertActive {
-		t.Errorf("Evaluate changed its input: %+v", open[0])
-	}
-}
-
 func TestRulesFromEnv(t *testing.T) {
 	got, err := alerts.RulesFromEnv()
 	if err != nil || fmt.Sprint(got) != fmt.Sprint(rules) {

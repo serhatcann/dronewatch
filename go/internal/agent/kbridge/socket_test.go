@@ -206,10 +206,10 @@ func TestSocketDropsWhenADeviceBufferIsFull(t *testing.T) {
 // and sends every mode again before reading events.
 func TestSocketReconnectsAndResendsModes(t *testing.T) {
 	k := newFakeKmod(t)
-	modes := []Mode{ModeSilent, ModeBurst}
+	modes := []Mode{ModeAnomalous, ModeBurst}
 	s := startSocket(t, k.path, modes)
 	conn, got := k.accept(2)
-	if got[0] != ModeSilent || got[1] != ModeBurst {
+	if got[0] != ModeAnomalous || got[1] != ModeBurst {
 		t.Fatalf("first modes = %v", got)
 	}
 	send(t, conn, 1, KEvent{Seq: 1, Message: "before"})
@@ -220,7 +220,7 @@ func TestSocketReconnectsAndResendsModes(t *testing.T) {
 	k.listen()
 
 	conn, got = k.accept(2)
-	if got[0] != ModeSilent || got[1] != ModeBurst {
+	if got[0] != ModeAnomalous || got[1] != ModeBurst {
 		t.Fatalf("modes after reconnect = %v", got)
 	}
 	send(t, conn, 1, KEvent{Seq: 1, Message: "after"})

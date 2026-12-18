@@ -37,8 +37,9 @@ CREATE TABLE logs (
     firmware_ver TEXT,
     PRIMARY KEY (drone_id, boot_id, seq)
 );
+-- The log view reads the newest lines first. Its device search is a substring match, which no
+-- B-tree can serve, and an exact drone_id lookup uses the primary key.
 CREATE INDEX logs_ts ON logs (ts DESC);
-CREATE INDEX logs_drone_ts ON logs (drone_id, ts DESC);
 
 -- +goose Down
 DROP TABLE logs;

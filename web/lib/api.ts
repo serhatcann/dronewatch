@@ -67,7 +67,7 @@ export function fetchDroneAlerts(id: string, signal?: AbortSignal): Promise<Aler
   return request(`/api/alerts?drone_id=${encodeURIComponent(id)}`, { signal });
 }
 
-/** A drone's telemetry over the last hour, averaged into 10 s buckets, oldest first (the server's defaults). */
+/** A drone's telemetry over the last hour, averaged into 10 s buckets, oldest first. The server fixes the window. */
 export function fetchTelemetry(id: string, signal?: AbortSignal): Promise<TelemetryPoint[]> {
   return request(`/api/drones/${encodeURIComponent(id)}/telemetry`, { signal });
 }

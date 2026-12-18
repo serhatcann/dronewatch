@@ -254,7 +254,6 @@ func (a *Agent) assemble(now time.Time) (b *contracts.IngestBatch, more bool) {
 		BatchID:   uuid.Must(uuid.NewV7()).String(),
 		DroneID:   a.cfg.DroneID,
 		BootID:    a.cfg.BootID,
-		SentAt:    now.UTC(),
 		Telemetry: frames,
 		Logs:      logs,
 	}, high+normal > 0 || a.tel.Len() > 0

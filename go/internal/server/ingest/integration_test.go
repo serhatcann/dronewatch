@@ -120,7 +120,7 @@ func logLine(drone, boot string, seq uint64, level contracts.Level) contracts.Lo
 }
 
 func batch(drone, boot string, frames []contracts.TelemetryFrame, logs ...contracts.LogRecord) *contracts.IngestBatch {
-	return &contracts.IngestBatch{BatchID: "b", DroneID: drone, BootID: boot, SentAt: t0, Telemetry: frames, Logs: logs}
+	return &contracts.IngestBatch{BatchID: "b", DroneID: drone, BootID: boot, Telemetry: frames, Logs: logs}
 }
 
 type reply struct {
@@ -287,15 +287,20 @@ func TestAgentRestartStartsANewRun(t *testing.T) {
 	e.mustPost(batch("drn-0001", bootA, []contracts.TelemetryFrame{frame(500, 0), frame(501, time.Second)},
 		logLine("drn-0001", bootA, 1, contracts.LevelError)))
 
-	// The agent restarts: a new boot_id, with seq back at 1 and a later device time. Its frames
-	// and logs must not collide with the old run's keys.
-	r := e.mustPost(batch("drn-0001", bootB, []contracts.TelemetryFrame{frame(1, time.Minute), frame(2, time.Minute+time.Second)},
-		logLine("drn-0001", bootB, 1, contracts.LevelError)))
+	if d := e.drone("drn-0001"); d.FirmwareVer != "1.0" {
+		t.Errorf("firmware = %q; want 1.0, as the logs report", d.FirmwareVer)
+	}
+
+	// The agent restarts on new firmware: a new boot_id, with seq back at 1 and a later device
+	// time. Its frames and logs must not collide with the old run's keys.
+	upgraded := logLine("drn-0001", bootB, 1, contracts.LevelError)
+	upgraded.FirmwareVer = "1.1"
+	r := e.mustPost(batch("drn-0001", bootB, []contracts.TelemetryFrame{frame(1, time.Minute), frame(2, time.Minute+time.Second)}, upgraded))
 	if r.Telemetry.Accepted != 2 || r.Logs.Accepted != 1 {
 		t.Errorf("response = %+v; want 2 frames and 1 log accepted", r)
 	}
-	if d := e.drone("drn-0001"); *d.AltM != 2 {
-		t.Errorf("state follows frame %v; want frame 2 of the new run", *d.AltM)
+	if d := e.drone("drn-0001"); *d.AltM != 2 || d.FirmwareVer != "1.1" {
+		t.Errorf("state follows frame %v on firmware %q; want frame 2 of the new run, on 1.1", *d.AltM, d.FirmwareVer)
 	}
 
 	// A frame of the old run that was still in flight arrives late: it is older by device time.
@@ -303,8 +308,8 @@ func TestAgentRestartStartsANewRun(t *testing.T) {
 	if late.Telemetry != (contracts.TelemetryCounts{Stale: 1}) {
 		t.Errorf("late frame of the old run: %+v; want stale", late.Telemetry)
 	}
-	if d := e.drone("drn-0001"); *d.AltM != 2 {
-		t.Errorf("the old run's late frame moved the state to %v", *d.AltM)
+	if d := e.drone("drn-0001"); *d.AltM != 2 || d.FirmwareVer != "1.1" {
+		t.Errorf("the old run's late frame moved the state to %v, firmware %q", *d.AltM, d.FirmwareVer)
 	}
 	if e.rows("telemetry", "drn-0001") != 5 || e.rows("logs", "drn-0001") != 2 {
 		t.Errorf("%d telemetry and %d log rows; want 5 and 2", e.rows("telemetry", "drn-0001"), e.rows("logs", "drn-0001"))

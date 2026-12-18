@@ -140,7 +140,7 @@ func TestSeed(t *testing.T) {
 	t.Run("live data applies on top", func(t *testing.T) {
 		// A new agent run's first frame is newer than the seeded state: another boot_id, later ts.
 		b := &contracts.IngestBatch{
-			DroneID: "drn-0001", BootID: "0193e0a4-0000-7000-8000-00000000000a", SentAt: now.Add(3 * time.Second),
+			DroneID: "drn-0001", BootID: "0193e0a4-0000-7000-8000-00000000000a",
 			Telemetry: []contracts.TelemetryFrame{{
 				Seq: 1, TS: now.Add(2 * time.Second), Lat: 52, Lon: 4.9, AltM: 120, BatteryPct: 80,
 				SignalDBM: -65, MotorTempC: 50, OpStatus: contracts.OpInFlight, ReportingIntervalMS: 2000,

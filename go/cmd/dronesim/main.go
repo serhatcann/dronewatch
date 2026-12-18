@@ -5,8 +5,8 @@
 // socket serves the whole fleet: drone drn-(n+1) is device n. SIM_MIX sets each drone's scenario
 // by its index; drn-0001 … drn-0004 are always the demo drones (nominal, anomalous, flaky, burst).
 //
-// Environment: SERVER_URL (default http://server:8080), SIM_DRONES, SIM_MIX, SIM_SEED,
-// LOG_LEVEL, and the queue sizes AGENT_HIGH_CAP and AGENT_NORMAL_CAP.
+// Environment: SERVER_URL (default http://server:8080), SIM_DRONES, SIM_MIX, SIM_SEED and
+// LOG_LEVEL.
 package main
 
 import (
@@ -26,7 +26,6 @@ import (
 
 	"dronewatch/internal/agent"
 	"dronewatch/internal/agent/kbridge"
-	"dronewatch/internal/agent/queue"
 	"dronewatch/internal/agent/shipper"
 	"dronewatch/internal/platform/clock"
 	"dronewatch/internal/platform/config"
@@ -62,14 +61,6 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	highCap, err := config.Int("AGENT_HIGH_CAP", 0) // 0: the agent's default
-	if err != nil {
-		return err
-	}
-	normalCap, err := config.Int("AGENT_NORMAL_CAP", 0)
-	if err != nil {
-		return err
-	}
 	server := config.String("SERVER_URL", "http://server:8080")
 	url := server + "/v1/ingest"
 
@@ -100,7 +91,6 @@ func run(ctx context.Context, log *slog.Logger) error {
 			BootID:         uuid.Must(uuid.NewV7()).String(), // a new run on every start
 			FirmwareVer:    firmwareVer,
 			ReportInterval: reportInterval,
-			Queue:          queue.Config{HighCap: highCap, NormalCap: normalCap},
 			Shipper:        shipper.Config{URL: url, Client: client},
 			CommandsURL:    server + "/v1/agent/commands",
 		}, kmod.Source(i), sim.NewDrone(uint64(seed), i+1, scenarios[i] == sim.Anomalous), clock.Real{}, log)

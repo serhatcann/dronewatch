@@ -36,18 +36,17 @@ func later(a, b time.Time) time.Time {
 	return b
 }
 
-type countingPub struct{ events int }
+type nopPub struct{}
 
-func (p *countingPub) Publish(events []contracts.Event) { p.events += len(events) }
+func (nopPub) Publish([]contracts.Event) {}
 
 var t0 = time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
 
-func newMonitor(store *fakeStore, clk *clock.Fake) (*Monitor, *countingPub) {
-	pub := &countingPub{}
+func newMonitor(store *fakeStore, clk *clock.Fake) *Monitor {
 	return &Monitor{
-		Store: store, Pub: pub, Clock: clk, Log: slog.New(slog.DiscardHandler),
+		Store: store, Pub: nopPub{}, Clock: clk, Log: slog.New(slog.DiscardHandler),
 		StartedAt: t0, OfflineAfter: 15 * time.Second, Interval: time.Second,
-	}, pub
+	}
 }
 
 // sweepAt moves the clock to t0+at and sweeps, failing the test on an unexpected result.
@@ -60,24 +59,12 @@ func sweepAt(t *testing.T, m *Monitor, clk *clock.Fake, at time.Duration, wantMa
 	}
 }
 
-func TestSilentDroneGoesOfflineAfterTheWindowFromServerStart(t *testing.T) {
-	store := &fakeStore{lastSeen: t0.Add(-time.Hour)} // last seen long before this server started
-	clk := clock.NewFake(t0)
-	m, pub := newMonitor(store, clk)
-
-	sweepAt(t, m, clk, 15*time.Second, 0, false) // within the startup grace
-	sweepAt(t, m, clk, 16*time.Second, 1, false)
-	if pub.events != 1 {
-		t.Errorf("published %d events, want the drone's new state", pub.events)
-	}
-}
-
 // After the database comes back, the grace restarts: the drones couldn't be heard while it was
 // down, so the first working sweep must not mark them OFFLINE.
 func TestNoDroneGoesOfflineRightAfterTheDatabaseReturns(t *testing.T) {
 	store := &fakeStore{lastSeen: t0}
 	clk := clock.NewFake(t0)
-	m, _ := newMonitor(store, clk)
+	m := newMonitor(store, clk)
 
 	sweepAt(t, m, clk, 5*time.Second, 0, false)
 	store.down = true

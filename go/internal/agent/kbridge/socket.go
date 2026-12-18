@@ -17,7 +17,6 @@ const (
 	ModeNominal Mode = iota
 	ModeAnomalous
 	ModeBurst
-	ModeSilent
 )
 
 const (

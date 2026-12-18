@@ -35,7 +35,6 @@ type IngestBatch struct {
 	BatchID   string           `json:"batch_id"`
 	DroneID   string           `json:"drone_id"`
 	BootID    string           `json:"boot_id"`
-	SentAt    time.Time        `json:"sent_at"`
 	Telemetry []TelemetryFrame `json:"telemetry"`
 	Logs      []LogRecord      `json:"logs"`
 }

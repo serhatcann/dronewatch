@@ -5,8 +5,6 @@ CREATE TABLE drones (
     id           TEXT PRIMARY KEY,
     name         TEXT NOT NULL,
     firmware_ver TEXT,
-    home_lat     DOUBLE PRECISION,
-    home_lon     DOUBLE PRECISION,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

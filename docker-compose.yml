@@ -70,7 +70,6 @@ services:
       OFFLINE_AFTER: ${OFFLINE_AFTER:-15s}
       DB_MAX_CONNS: ${DB_MAX_CONNS:-20}
       INGEST_MAX_INFLIGHT: ${INGEST_MAX_INFLIGHT:-16}
-      INGEST_TIMEOUT: ${INGEST_TIMEOUT:-10s}
       DELIVER_TIMEOUT: ${DELIVER_TIMEOUT:-30s}
       EXEC_TIMEOUT: ${EXEC_TIMEOUT:-30s}
     depends_on:
@@ -115,8 +114,6 @@ services:
       SIM_DRONES: ${SIM_DRONES:-1000}
       SIM_MIX: ${SIM_MIX:-nominal:85,anomalous:10,flaky:5}
       SIM_SEED: ${SIM_SEED:-42}
-      AGENT_HIGH_CAP: ${AGENT_HIGH_CAP:-512}
-      AGENT_NORMAL_CAP: ${AGENT_NORMAL_CAP:-256}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     depends_on:
       server:
