@@ -12,6 +12,51 @@ kmod (C)  ──Unix socket──▶  dronesim (Go, 1,000 agents)  ──HTTP─
                                         browser  ◀──  gateway :3000  ◀──┘  (and the Next.js app)
 ```
 
+## What it does
+
+Following the assignment's sections:
+
+### Edge agent (C and Go)
+
+- The C kernel module sends binary events as a C struct with `timestamp`, `log_level`, `error_code`, `flow_id` and `message`, over a Unix socket (the "mock socket").
+- The Go agent reads each struct and turns it into a JSON log, adding `drone_id`, `location` and `firmware_ver`.
+- Logs wait in a ring-buffered in-memory queue with two priorities. During a burst, DEBUG logs are dropped first; ERROR and CRITICAL are kept.
+
+### Central server (Go)
+
+- `POST /v1/ingest` accepts gzip-compressed batches of logs and telemetry from 1,000 agents at the same time.
+- A WebSocket broker (`/ws`) streams live logs to dashboards, filtered by drone ID, severity and source (kernel or agent), plus live drone, alert and command updates.
+
+### Telemetry and idempotency
+
+- Each drone reports its identity, logs, timestamp, coordinates, battery, signal strength, motor temperature and operational status.
+- Duplicates are stored once and change nothing; late or old frames are kept as history but can't roll the state back.
+- A drone silent for longer than a configurable window (`OFFLINE_AFTER`, 15 s) is marked offline. When it reconnects it sends its backlog and goes back online.
+
+### Alerts
+
+- Configurable thresholds for low battery, high motor temperature and weak signal.
+- A breach opens an **Active** alert; further breaches update that same alert (count, latest and peak value) instead of creating new ones.
+- An operator can **Acknowledge** it with one click; when telemetry is back within safe bounds it becomes **Resolved** automatically.
+
+### Commands
+
+- Return to Base and Set Reporting Interval, sent to one drone.
+- Each moves through Pending → Delivered → Completed or Failed, or ends Timed Out. Sending never blocks the UI; the status updates live.
+
+### Simulator
+
+- Nominal, anomalous (overheating motor that triggers an alert and then recovers) and flaky network (dropouts, lost replies, out-of-order backfill) drones, plus a log-burst drone. Chosen with the `SIM_MIX` environment variable.
+
+### Web interface (Next.js)
+
+- **Fleet Dashboard:** counts of active (online), offline and warning drones and of active alerts; a drone list filterable by status, alerts and ID, showing status, battery and open alerts; an alert feed with a one-click Acknowledge; a live log with Pause/Resume, auto-scroll, severity filters (All, Info, Warn, Critical) and device search. Only the visible log lines are drawn and at most 5,000 are kept, so there is no DOM lag or memory growth.
+- **Drone Inspector:** the drone's location, battery and telemetry; a one-hour chart of motor temperature, battery or signal; a command panel showing each command's status live from Pending to Completed or Failed.
+
+### Seed data
+
+On first start: 1,020 drones in Nominal, Warning and Offline states, six hours of telemetry history, and past alerts and commands.
+
 ## Setup
 
 You need Docker with Compose v2. Everything else runs in containers.
@@ -27,7 +72,7 @@ The first build takes a few minutes. Then open:
 
 No `.env` file is needed. `.env.example` lists the settings you can change (fleet size, offline window, alert thresholds, command deadlines, port).
 
-**What you'll see.** On first start the database is filled with six hours of history, so charts and alerts have data right away. 1,000 drones are simulated live, and 20 more (`drn-9001` to `drn-9020`) exist only in the history and stay offline. The first four drones always behave the same way:
+**What you'll see.** Charts and alerts have data right away, from the seeded history. 1,000 drones are simulated live, and 20 more (`drn-9001` to `drn-9020`) exist only in the history and stay offline. The first four drones always behave the same way:
 
 | Drone | Scenario | What to look for |
 | --- | --- | --- |
@@ -76,6 +121,16 @@ One PostgreSQL database. Its constraints do much of the correctness work:
 - **A limit on parallel work.** At most 16 batches are stored at once. When all 16 slots are busy, the server answers `503` with `Retry-After` right away instead of queueing, and the agent sends the same batch again later.
 - **Nothing blocks on a slow consumer.** After storing a batch, the server hands the updates to the WebSocket hub without waiting. Each browser has its own bounded queue; a slow browser loses its own updates (and is told to reload them), and nobody else waits for it.
 - **Every queue has a fixed size and a rule for when it is full.**
+
+### Component separation and state
+
+- **One shared contract.** The agent, simulator and server are one Go module and share their message types (`go/internal/contracts`); the web app mirrors them in `web/lib/contracts.ts`.
+- **Decisions are pure functions, I/O stays at the edges.** Which frame may change a drone's state (`state.Apply`) and how frames open or resolve alerts (`alerts.Evaluate`) are plain functions with no database or clock, tested with tables of cases. The store runs them inside the transaction.
+- **Each server part has one job:** `ingest` (accept batches), `store` (all SQL), `liveness` (offline detection), `alerts`, `commands`, `hub` (WebSocket), `api` (REST).
+- **Where state lives:**
+  - **PostgreSQL** is the source of truth for everything.
+  - **The agent** holds only what hasn't been sent yet (bounded queues).
+  - **The browser** loads a snapshot over REST, then applies live WebSocket updates to three small stores (drones, alerts, commands) read with React's `useSyncExternalStore`. Each update has a `version`, and a store only accepts a newer one. After a reconnect the browser reloads its snapshots. Log lines live in a ring buffer outside React, and the log view redraws at most every 150 ms. Filters are plain component state.
 
 ## Resilience strategy
 
