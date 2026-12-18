@@ -11,6 +11,13 @@
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --font-heading: var(--font-sans);
+  /* Status colors (PLAN.md Phase 10). Always paired with a text label, never color alone. */
+  --color-status-nominal: oklch(0.74 0.16 152);
+  --color-status-warning: oklch(0.81 0.16 78);
+  --color-status-critical: oklch(0.68 0.21 25);
+  --color-status-offline: oklch(0.62 0.02 260);
+  --color-log-debug: oklch(0.55 0.01 260);
+  --color-log-info: oklch(0.75 0.1 230);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -84,11 +91,12 @@
   --sidebar-ring: oklch(0.708 0 0);
 }
 
+/* An operations console: dark, slightly cool, low-glare surfaces. */
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
+  --background: oklch(0.15 0.01 260);
+  --foreground: oklch(0.96 0.005 260);
+  --card: oklch(0.19 0.012 260);
+  --card-foreground: oklch(0.96 0.005 260);
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
   --primary: oklch(0.922 0 0);

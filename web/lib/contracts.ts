@@ -44,11 +44,73 @@ export interface LogRecord {
   firmware_ver: string;
 }
 
-/** An event inside a batch frame: {"type", "data"}. Only the types this UI uses so far; parseFrame skips the rest. */
-export type LiveEvent = { type: "drone_state"; data: DroneView } | { type: "log"; data: LogRecord };
+export type AlertType = "LOW_BATTERY" | "HIGH_MOTOR_TEMP" | "WEAK_SIGNAL";
+export type AlertStatus = "ACTIVE" | "ACKNOWLEDGED" | "RESOLVED";
 
-/** A client → server WebSocket message (§3.4). Each filter field is optional. */
+/** An alert incident: GET /api/alerts, POST /api/alerts/{id}/ack, and alert events. */
+export interface Alert {
+  id: string;
+  drone_id: string;
+  type: AlertType;
+  status: AlertStatus;
+  opened_at: string;
+  last_breach_at: string;
+  breach_count: number;
+  threshold: number; // the trigger threshold
+  trigger_value: number;
+  last_value: number;
+  peak_value: number;
+  acknowledged_at: string | null;
+  acknowledged_by: string | null;
+  resolved_at: string | null;
+  version: number;
+  updated_at: string;
+}
+
+export type CommandType = "RETURN_TO_BASE" | "SET_REPORTING_INTERVAL";
+export type CommandStatus = "PENDING" | "DELIVERED" | "COMPLETED" | "FAILED" | "TIMED_OUT";
+
+/** An operator command: GET /api/drones/{id}/commands, POST /api/drones/{id}/commands, and command events. */
+export interface Command {
+  id: string;
+  drone_id: string;
+  type: CommandType;
+  params: Record<string, unknown>;
+  status: CommandStatus;
+  created_at: string;
+  delivered_at: string | null;
+  completed_at: string | null;
+  expires_at: string;
+  error: string | null;
+  version: number;
+  updated_at: string;
+}
+
+export type Topic = "fleet" | "logs";
+
+/** The data of a lagged event: the server dropped this many of our events on topic. */
+export interface Lagged {
+  topic: Topic;
+  dropped: number;
+}
+
+/** An event inside a batch frame: {"type", "data"}. */
+export type LiveEvent =
+  | { type: "drone_state"; data: DroneView }
+  | { type: "alert"; data: Alert }
+  | { type: "command"; data: Command }
+  | { type: "log"; data: LogRecord }
+  | { type: "lagged"; data: Lagged };
+
+/** Selects log lines, for the logs topic and GET /api/logs (§3.4). An omitted field matches everything. */
+export interface LogFilter {
+  drone?: string; // a case-insensitive substring of the drone ID
+  min_level?: Level;
+  source?: Source;
+}
+
+/** A client → server WebSocket message (§3.4). Subscribing to logs again replaces the filter. */
 export type ClientMessage =
   | { op: "subscribe"; topic: "fleet" }
-  | { op: "subscribe"; topic: "logs"; filter?: { drone?: string; min_level?: Level; source?: Source } }
-  | { op: "unsubscribe"; topic: "fleet" | "logs" };
+  | { op: "subscribe"; topic: "logs"; filter?: LogFilter }
+  | { op: "unsubscribe"; topic: Topic };
