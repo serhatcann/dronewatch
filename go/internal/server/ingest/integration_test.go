@@ -191,7 +191,7 @@ func (e *env) drone(id string) contracts.DroneView {
 
 // monitor builds a liveness monitor for a server that started at startedAt.
 func (e *env) monitor(startedAt time.Time) *liveness.Monitor {
-	return &liveness.Monitor{Store: e.store, Pub: e.pub, Clock: e.clk, Log: quiet(),
+	return &liveness.Monitor{Store: e.store, Pub: e.pub, Ingest: e.h, Clock: e.clk, Log: quiet(),
 		StartedAt: startedAt, OfflineAfter: offlineAfter, Interval: time.Second}
 }
 

@@ -157,12 +157,12 @@ func serve(ctx context.Context, dbURL string, log *slog.Logger) error {
 	go h.Run(hubCtx)
 
 	clk := clock.Real{}
+	ingestHandler := ingest.NewHandler(db, h, clk, log, st.rules, st.maxInflight, ingestTimeout)
 	monitor := &liveness.Monitor{
-		Store: db, Pub: h, Clock: clk, Log: log,
+		Store: db, Pub: h, Ingest: ingestHandler, Clock: clk, Log: log,
 		StartedAt: clk.Now(), OfflineAfter: st.offlineAfter, Interval: livenessInterval,
 	}
 	sweeper := &commands.Sweeper{Store: db, Pub: h, Clock: clk, Log: log, Interval: commandSweep}
-	ingestHandler := ingest.NewHandler(db, h, clk, log, st.rules, st.maxInflight, ingestTimeout)
 
 	// The background workers stop when the server shuts down, and serve waits for them.
 	bgCtx, stopBackground := context.WithCancel(context.Background())

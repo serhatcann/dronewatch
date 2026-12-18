@@ -25,14 +25,15 @@ type Publisher interface {
 
 // Handler serves POST /v1/ingest. Build it with NewHandler.
 type Handler struct {
-	store   Store
-	pub     Publisher
-	clock   clock.Clock
-	log     *slog.Logger
-	rules   []alerts.Rule
-	timeout time.Duration
-	slots   chan struct{} // one token per transaction allowed to run at once
-	shed    atomic.Uint64 // requests answered 503 because every slot was taken
+	store    Store
+	pub      Publisher
+	clock    clock.Clock
+	log      *slog.Logger
+	rules    []alerts.Rule
+	timeout  time.Duration
+	slots    chan struct{} // one token per transaction allowed to run at once
+	accepted atomic.Uint64 // requests that got a slot and ran their transaction
+	shed     atomic.Uint64 // requests answered 503 because every slot was taken
 }
 
 // NewHandler returns a handler that evaluates rules on every batch, lets at most maxInflight
@@ -45,6 +46,10 @@ func NewHandler(s Store, pub Publisher, clk clock.Clock, log *slog.Logger, rules
 
 // Shed is how many requests were turned away with 503 because the server was at capacity.
 func (h *Handler) Shed() uint64 { return h.shed.Load() }
+
+// Accepted is how many requests got a slot. With Shed, it tells the liveness monitor whether
+// ingest is keeping up.
+func (h *Handler) Accepted() uint64 { return h.accepted.Load() }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	b, rerr := Decode(w, r, h.clock.Now())
@@ -61,6 +66,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	select {
 	case h.slots <- struct{}{}:
 		defer func() { <-h.slots }()
+		h.accepted.Add(1)
 	default:
 		h.shed.Add(1)
 		h.log.Debug("ingest shed", "drone_id", b.DroneID)
