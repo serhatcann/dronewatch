@@ -134,7 +134,7 @@ type lockedDrone struct {
 // the two can't deadlock.
 func lockDrone(ctx context.Context, tx pgx.Tx, id, firmware string) (lockedDrone, error) {
 	batch := &pgx.Batch{}
-	batch.Queue(`INSERT INTO drones (id, name) VALUES ($1, $1) ON CONFLICT (id) DO NOTHING`, id)
+	batch.Queue(`INSERT INTO drones (id) VALUES ($1) ON CONFLICT (id) DO NOTHING`, id)
 	// Writes only when the version changed, so a steady drone costs an index lookup, not a write.
 	batch.Queue(`UPDATE drones SET firmware_ver = $2 WHERE id = $1 AND $2 <> '' AND firmware_ver IS DISTINCT FROM $2`, id, firmware)
 	batch.Queue(`INSERT INTO drone_state (drone_id, connectivity) VALUES ($1, 'OFFLINE') ON CONFLICT (drone_id) DO NOTHING`, id)
@@ -301,7 +301,7 @@ type querier interface {
 // droneViews reads drones with their state and open-alert count; nil ids means all drones.
 func droneViews(ctx context.Context, q querier, ids []string) ([]contracts.DroneView, error) {
 	rows, err := q.Query(ctx, `
-		SELECT d.id, d.name, COALESCE(d.firmware_ver, ''), COALESCE(s.connectivity, 'OFFLINE'), s.op_status,
+		SELECT d.id, COALESCE(d.firmware_ver, ''), COALESCE(s.connectivity, 'OFFLINE'), s.op_status,
 		       s.lat, s.lon, s.alt_m, s.battery_pct, s.signal_dbm, s.motor_temp_c, s.reporting_interval_ms,
 		       s.last_seen_at, s.last_ts, COALESCE(s.version, 0),
 		       (SELECT count(*) FROM alerts a WHERE a.drone_id = d.id AND a.status <> 'RESOLVED')
@@ -314,7 +314,7 @@ func droneViews(ctx context.Context, q querier, ids []string) ([]contracts.Drone
 	}
 	views, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (contracts.DroneView, error) {
 		var v contracts.DroneView
-		err := row.Scan(&v.ID, &v.Name, &v.FirmwareVer, &v.Connectivity, &v.OpStatus,
+		err := row.Scan(&v.ID, &v.FirmwareVer, &v.Connectivity, &v.OpStatus,
 			&v.Lat, &v.Lon, &v.AltM, &v.BatteryPct, &v.SignalDBM, &v.MotorTempC, &v.ReportingIntervalMS,
 			&v.LastSeenAt, &v.LastTS, &v.Version, &v.OpenAlerts)
 		v.DisplayStatus = state.Display(v.Connectivity, v.OpenAlerts)

@@ -5,7 +5,6 @@ import type { Alert, Command, DroneView, LogRecord } from "./contracts";
 export function drone(id: string, version: number, over: Partial<DroneView> = {}): DroneView {
   return {
     id,
-    name: id,
     firmware_ver: "1.4.2",
     connectivity: "ONLINE",
     display_status: "NOMINAL",

@@ -6,7 +6,6 @@ import "time"
 // drone_state event. State fields are null until the drone's first frame.
 type DroneView struct {
 	ID                  string        `json:"id"`
-	Name                string        `json:"name"`
 	FirmwareVer         string        `json:"firmware_ver"`
 	Connectivity        Connectivity  `json:"connectivity"`
 	DisplayStatus       DisplayStatus `json:"display_status"`
@@ -38,7 +37,6 @@ type TelemetryPoint struct {
 	BatteryPct float64   `json:"battery_pct"`
 	SignalDBM  float64   `json:"signal_dbm"`
 	MotorTempC float64   `json:"motor_temp_c"`
-	AltM       float64   `json:"alt_m"`
 }
 
 // Alert is one incident: a row of the alerts table, the data of an alert event, and the

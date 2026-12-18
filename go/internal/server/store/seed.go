@@ -115,8 +115,8 @@ func seedFleet(ctx context.Context, tx pgx.Tx, now time.Time, simDrones int) (dr
 
 	// ON CONFLICT: a database that already holds live drones keeps their rows and their state.
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO drones (id, name, firmware_ver)
-		SELECT id, id, CASE WHEN last_ts < $1 THEN '1.3.9' ELSE '1.4.2' END FROM seed_fleet
+		INSERT INTO drones (id, firmware_ver)
+		SELECT id, CASE WHEN last_ts < $1 THEN '1.3.9' ELSE '1.4.2' END FROM seed_fleet
 		ON CONFLICT (id) DO NOTHING`, now); err != nil {
 		return 0, 0, fmt.Errorf("seed drones: %w", err)
 	}

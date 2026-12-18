@@ -60,7 +60,8 @@ function AlertRow({ alert: a }: { alert: Alert }) {
         <p>{alertTypeLabel[a.type]}</p>
         <p className="text-xs text-muted-foreground tabular-nums">
           {a.status === "RESOLVED" ? "last" : "now"} {num(a.last_value, unit, digits)}, peak {num(a.peak_value, unit, digits)},
-          threshold {num(a.threshold, unit, digits)} · opened {when(a.opened_at)}
+          threshold {num(a.threshold, unit, digits)} · {a.breach_count} {a.breach_count === 1 ? "breach" : "breaches"} ·
+          opened {when(a.opened_at)}
           {a.acknowledged_by && ` · acknowledged by ${a.acknowledged_by}`}
           {a.resolved_at && ` · resolved ${when(a.resolved_at)}`}
         </p>

@@ -78,7 +78,7 @@ func (s *Store) ListCommands(ctx context.Context, droneID string, limit int) ([]
 func (s *Store) TelemetryHistory(ctx context.Context, droneID string, from, to time.Time, bucket time.Duration) ([]contracts.TelemetryPoint, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT date_bin($2::float8 * interval '1 second', ts, $3::timestamptz) AS bucket,
-		       avg(battery_pct), avg(signal_dbm)::float8, avg(motor_temp_c), avg(alt_m)
+		       avg(battery_pct), avg(signal_dbm)::float8, avg(motor_temp_c)
 		FROM telemetry
 		WHERE drone_id = $1 AND ts >= $3::timestamptz AND ts < $4::timestamptz
 		GROUP BY bucket
@@ -88,7 +88,7 @@ func (s *Store) TelemetryHistory(ctx context.Context, droneID string, from, to t
 	}
 	points, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (contracts.TelemetryPoint, error) {
 		var p contracts.TelemetryPoint
-		err := row.Scan(&p.TS, &p.BatteryPct, &p.SignalDBM, &p.MotorTempC, &p.AltM)
+		err := row.Scan(&p.TS, &p.BatteryPct, &p.SignalDBM, &p.MotorTempC)
 		return p, err
 	})
 	if err != nil {

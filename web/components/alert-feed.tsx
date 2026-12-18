@@ -55,7 +55,7 @@ const AlertRow = memo(function AlertRow({ alert: a }: { alert: Alert }) {
           now {a.last_value}
           {unit}, peak {a.peak_value}
           {unit}, threshold {a.threshold}
-          {unit} · opened {when(a.opened_at)}
+          {unit} · {a.breach_count} {a.breach_count === 1 ? "breach" : "breaches"} · opened {when(a.opened_at)}
           {acked && a.acknowledged_by && ` · by ${a.acknowledged_by}`}
         </p>
       </div>

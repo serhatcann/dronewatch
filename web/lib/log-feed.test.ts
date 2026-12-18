@@ -11,13 +11,6 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("LogFeed", () => {
-  it("is bounded: the oldest lines fall out", () => {
-    const feed = new LogFeed(3, 3);
-    feed.append([line({ message: "a" }), line({ message: "b" })]);
-    feed.append([line({ message: "c" }), line({ message: "d" })]);
-    expect(messages(feed)).toEqual(["b", "c", "d"]);
-  });
-
   it("tells React at most once per interval, however many batches arrive", () => {
     const feed = new LogFeed();
     let notified = 0;

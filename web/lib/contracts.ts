@@ -10,7 +10,6 @@ export type OpStatus = "IDLE" | "IN_FLIGHT" | "RETURNING_TO_BASE" | "LANDED" | "
 /** A drone as GET /api/drones and drone_state events describe it. State fields are null until its first frame. */
 export interface DroneView {
   id: string;
-  name: string;
   firmware_ver: string;
   connectivity: Connectivity;
   display_status: DisplayStatus;
@@ -39,7 +38,6 @@ export interface TelemetryPoint {
   battery_pct: number;
   signal_dbm: number;
   motor_temp_c: number;
-  alt_m: number;
 }
 
 /** One enriched log line. (drone_id, boot_id, seq) identifies it. */

@@ -91,8 +91,8 @@ export function createCommand(droneId: string, req: CreateCommandRequest, key: s
 
 /**
  * A fresh Idempotency-Key: 128 random bits in hex. Not crypto.randomUUID, which exists only in
- * secure contexts (https or localhost), while the UI is also reached over plain http by host
- * name, as Playwright does at http://gateway:3000.
+ * secure contexts (https or localhost), while the UI may also be reached over plain http by
+ * another host name or address.
  */
 export function newIdempotencyKey(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");

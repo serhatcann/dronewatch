@@ -3,7 +3,6 @@
 -- +goose Up
 CREATE TABLE drones (
     id           TEXT PRIMARY KEY,
-    name         TEXT NOT NULL,
     firmware_ver TEXT,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );

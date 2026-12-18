@@ -84,7 +84,7 @@ func newEnv(t *testing.T, stopping <-chan struct{}) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(ctx, `INSERT INTO drones (id, name) VALUES ('drn-0001', 'drn-0001'), ('drn-0002', 'drn-0002')`); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO drones (id) VALUES ('drn-0001'), ('drn-0002')`); err != nil {
 		t.Fatal(err)
 	}
 

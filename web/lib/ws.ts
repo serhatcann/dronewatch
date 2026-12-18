@@ -27,7 +27,6 @@ export function backoffDelay(attempt: number, random: number): number {
 
 let socket: WebSocket | null = null;
 let status: LiveStatus = "connecting";
-let users = 0; // startLive calls not yet stopped
 let attempt = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let logSub: { filter: LogFilter; onLines: (lines: LogRecord[]) => void } | null = null;
@@ -105,20 +104,11 @@ function dispatch(raw: string) {
   for (const t of lagged) resync(t);
 }
 
-/**
- * Opens the connection if it isn't open yet. The returned function releases it; the last
- * release closes it. Counting users makes React's double-mounted effects harmless.
- */
+/** Opens the connection; the returned function closes it and stops reconnecting. */
 export function startLive(): () => void {
-  if (users++ === 0) {
-    setStatus("connecting");
-    connect();
-  }
-  let released = false;
+  setStatus("connecting");
+  connect();
   return () => {
-    if (released) return;
-    released = true;
-    if (--users > 0) return;
     clearTimeout(retryTimer);
     const ws = socket;
     socket = null;
