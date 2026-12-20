@@ -10,7 +10,7 @@ import { line } from "@/lib/test-fixtures";
 import { LogView } from "./log-view";
 
 // The live connection, faked: the test hands the view its lines.
-const live = vi.hoisted(() => ({ deliver: (_lines: LogRecord[]) => {} }));
+const live = vi.hoisted(() => ({ deliver: null as ((lines: LogRecord[]) => void) | null }));
 vi.mock("@/lib/ws", () => ({
   subscribeLogs: (_filter: unknown, onLines: (lines: LogRecord[]) => void) => {
     live.deliver = onLines;
@@ -62,7 +62,7 @@ function renderView(): HTMLElement {
 }
 
 function deliver(lines: LogRecord[]) {
-  live.deliver(lines);
+  live.deliver?.(lines);
   act(() => vi.advanceTimersByTime(NOTIFY_MS));
 }
 

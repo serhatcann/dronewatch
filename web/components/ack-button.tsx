@@ -3,6 +3,24 @@
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { ackAlert } from "@/lib/api";
+import type { Alert } from "@/lib/contracts";
+import { alertTypeLabel } from "@/lib/format";
+import { alerts } from "@/lib/stores";
+
+/** There is no sign-in, so acknowledgements are recorded under one console name. */
+const OPERATOR = "console";
+
+/** Acknowledge for one ACTIVE alert, as the dashboard's feed and the Inspector show it. */
+export function AlertAckButton({ alert: a }: { alert: Alert }) {
+  return (
+    <AckButton
+      label={`Acknowledge ${alertTypeLabel[a.type].toLowerCase()} alert on ${a.drone_id}`}
+      ack={() => ackAlert(a.id, OPERATOR)}
+      onDone={(updated) => alerts.upsert([updated])}
+    />
+  );
+}
 
 /**
  * One-click acknowledge. The button is disabled while the request is in flight, and a failure

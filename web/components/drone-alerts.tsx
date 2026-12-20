@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo } from "react";
 
+import { AlertAckButton } from "@/components/ack-button";
 import { fetchDroneAlerts } from "@/lib/api";
 import type { Alert } from "@/lib/contracts";
 import { alertStatusLabel, alertTypeLabel, alertUnit, num, when } from "@/lib/format";
@@ -13,8 +14,8 @@ import { useFleetSnapshot } from "@/lib/ws";
 const RESOLVED_SHOWN = 10;
 
 /**
- * The drone's open alerts and its latest resolved ones. History comes from GET /api/alerts;
- * live changes from the alert events every client receives, picked out by drone here.
+ * The drone's open alerts and its latest resolved ones, with Acknowledge on the ACTIVE ones.
+ * History comes from GET /api/alerts; live changes from the drone's alert events.
  */
 export function DroneAlerts({ droneId }: { droneId: string }) {
   const load = useCallback(
@@ -66,6 +67,7 @@ function AlertRow({ alert: a }: { alert: Alert }) {
           {a.resolved_at && ` · resolved ${when(a.resolved_at)}`}
         </p>
       </div>
+      {a.status === "ACTIVE" && <AlertAckButton alert={a} />}
     </li>
   );
 }
