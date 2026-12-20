@@ -2,66 +2,40 @@
 
 A live monitoring system for a fleet of 1,000 drones.
 
-Each drone has a kernel module (emulated in C) that produces low-level events, and a Go agent that turns those events into logs, adds telemetry (battery, motor temperature, signal, position), and sends everything to a central Go server. The server stores the data in PostgreSQL, raises alerts, sends commands to drones, and pushes live updates to a Next.js dashboard.
+Each drone runs two programs. A kernel module (emulated in C) produces low-level events. A Go agent turns those events into logs, adds telemetry (battery, motor temperature, signal, position) and sends everything to a central Go server. The server stores the data in PostgreSQL, raises alerts, sends commands to drones and pushes live updates to a Next.js dashboard.
 
 ```text
 kmod (C)  ──Unix socket──▶  dronesim (Go, 1,000 agents)  ──HTTP──▶  server (Go)  ──▶  PostgreSQL
                                      ▲                                  │
-                                     └──────── commands ────────────────┤
-                                                                        │ WebSocket
-                                        browser  ◀──  gateway :3000  ◀──┘  (and the Next.js app)
+                                     └──────── commands ────────────────┘
+
+browser  ──▶  gateway (Caddy, :3000)  ──┬──  /api and /ws (REST, WebSocket)  ──▶  server (Go)
+                                        └──  every other page             ──▶  web (Next.js)
 ```
 
 ## What it does
 
-Following the assignment's sections:
-
-### Edge agent (C and Go)
-
-- The C kernel module sends binary events as a C struct with `timestamp`, `log_level`, `error_code`, `flow_id` and `message`, over a Unix socket (the "mock socket").
-- The Go agent reads each struct and turns it into a JSON log, adding `drone_id`, `location` and `firmware_ver`.
-- Logs wait in a ring-buffered in-memory queue with two priorities. During a burst, DEBUG logs are dropped first; ERROR and CRITICAL are kept.
-
-### Central server (Go)
-
-- `POST /v1/ingest` accepts gzip-compressed batches of logs and telemetry from 1,000 agents at the same time.
-- A WebSocket broker (`/ws`) streams live logs to dashboards, filtered by drone ID, severity and source (kernel or agent), plus live drone, alert and command updates.
-
-### Telemetry and idempotency
-
-- Each drone reports its identity, logs, timestamp, coordinates, battery, signal strength, motor temperature and operational status.
-- Duplicates are stored once and change nothing; late or old frames are kept as history but can't roll the state back.
-- A drone silent for longer than a configurable window (`OFFLINE_AFTER`, 15 s) is marked offline. When it reconnects it sends its backlog and goes back online.
-
-### Alerts
-
-- Configurable thresholds for low battery, high motor temperature and weak signal.
-- A breach opens an **Active** alert; further breaches update that same alert (count, latest and peak value) instead of creating new ones.
-- An operator can **Acknowledge** it with one click; when telemetry is back within safe bounds it becomes **Resolved** automatically.
-
-### Commands
-
-- Return to Base and Set Reporting Interval, sent to one drone.
-- Each moves through Pending → Delivered → Completed or Failed, or ends Timed Out. Sending never blocks the UI; the status updates live.
-
-### Simulator
-
-- Nominal, anomalous (overheating motor that triggers an alert and then recovers) and flaky network (dropouts, lost replies, out-of-order backfill) drones, plus a log-burst drone. Chosen with the `SIM_MIX` environment variable.
-
-### Web interface (Next.js)
-
-- **Fleet Dashboard:** counts of active (online), offline and warning drones and of active alerts; a drone list filterable by status, alerts and ID, showing status, battery and open alerts; an alert feed with a one-click Acknowledge; a live log with Pause/Resume, auto-scroll, severity filters (All, Info, Warn, Critical) and device search. Only the visible log lines are drawn and at most 5,000 are kept, so there is no DOM lag or memory growth.
-- **Drone Inspector:** the drone's location, battery and telemetry; a one-hour chart of motor temperature, battery or signal; a command panel showing each command's status live from Pending to Completed or Failed.
-
-### Seed data
-
-On first start: 1,020 drones in Nominal, Warning and Offline states, six hours of telemetry history, and past alerts and commands.
+- **Kernel module (C):** sends each event as a binary C struct (`timestamp`, `log_level`, `error_code`, `flow_id`, `message`) over a Unix socket.
+- **Agent (Go):** turns each struct into a JSON log and adds `drone_id`, `location` and `firmware_ver`. Logs wait in an in-memory ring buffer with two priorities. During a burst, DEBUG logs are dropped first and ERROR and CRITICAL are kept.
+- **Server (Go):** accepts compressed batches of logs and telemetry from all 1,000 agents at once (`POST /v1/ingest`), and streams live updates to browsers over a WebSocket (`/ws`).
+- **Telemetry:** each drone reports its position, battery, signal, motor temperature and status. A batch sent twice is stored once. A late batch is kept as history but never overwrites newer data. A drone that is silent for 15 s is marked offline.
+- **Alerts:** low battery, high motor temperature and weak signal, with configurable limits. An alert is **Active** until an operator **Acknowledges** it, and becomes **Resolved** on its own once the values are safe again. A drone has at most one open alert of each kind.
+- **Commands:** Return to Base and Set Reporting Interval. Each goes **Pending → Delivered → Completed** (or **Failed**), or ends **Timed Out**. The UI never waits for the drone; the status updates live.
+- **Simulator:** nominal drones, anomalous drones (the motor overheats, then recovers), flaky-network drones (dropouts, lost replies, late data) and one log-burst drone.
+- **Fleet Dashboard (`/`):** counts of online, offline and warning drones and of active alerts; a drone list you can filter; an alert feed with one-click Acknowledge; a live log with Pause/Resume, auto-scroll, severity filters and drone search.
+- **Drone Inspector (`/drones/[id]`):** the drone's position, battery and telemetry; a one-hour chart; buttons to send commands, with each command's status shown live.
+- **Seed data:** on first start, 1,020 drones, six hours of history, and past alerts and commands, so the charts have data right away.
 
 ## Setup
 
-You need Docker with Compose v2. Everything else runs in containers.
+You need Docker with Compose v2, and the Docker engine must be running. Everything else runs in containers. The `make` shortcuts also need `make`.
+
+- **Windows or macOS:** start Docker Desktop and wait until it shows "Engine running".
+- **WSL2:** also turn on Docker Desktop → Settings → Resources → WSL integration for your distribution.
+- **Linux:** start Docker (`sudo systemctl start docker`).
 
 ```sh
+docker info                      # fails if the engine isn't running
 docker compose up --build        # or: make up
 ```
 
@@ -70,51 +44,44 @@ The first build takes a few minutes. Then open:
 - <http://localhost:3000>: the Fleet Dashboard
 - <http://localhost:3000/drones/drn-0002>: the Drone Inspector (any drone ID works)
 
-No `.env` file is needed. `.env.example` lists the settings you can change (fleet size, offline window, alert thresholds, command deadlines, port).
+No `.env` file is needed. `.env.example` lists the settings you can change: fleet size, offline window, alert limits, command deadlines and port.
 
-**What you'll see.** Charts and alerts have data right away, from the seeded history. 1,000 drones are simulated live, and 20 more (`drn-9001` to `drn-9020`) exist only in the history and stay offline. The first four drones always behave the same way:
+### What you'll see
+
+1,000 drones are simulated live. 20 more (`drn-9001` to `drn-9020`) exist only in the history, so they stay offline. The first four drones always behave the same way:
 
 | Drone | Scenario | What to look for |
 | --- | --- | --- |
 | `drn-0001` | Nominal | Healthy telemetry |
 | `drn-0002` | Anomalous | The motor overheats every 5 minutes: an alert opens, then resolves as it cools |
-| `drn-0003` | Flaky network | Drops off the network for 30 s every 3 minutes, and loses 10 % of server replies |
-| `drn-0004` | Log burst | Floods DEBUG logs; they are dropped at the drone while every ERROR gets through |
+| `drn-0003` | Flaky network | Goes offline for 30 s every 3 minutes, and loses 10 % of the server's replies |
+| `drn-0004` | Log burst | Floods DEBUG logs; the agent drops them, but every ERROR gets through |
 
-The rest of the fleet is 85 % nominal, 10 % anomalous and 5 % flaky.
+The rest of the fleet is 85 % nominal, 10 % anomalous and 5 % flaky (set by `SIM_MIX`).
 
-**Other commands:**
+### Other commands
 
 | Command | What it does |
 | --- | --- |
-| `make down` | Stop the stack, keep the data |
-| `make reset` | Stop the stack and delete its data; the next start loads the history again |
-| `make test` | All automated tests, in Docker: C, Go (against a temporary PostgreSQL) and web |
-| `make lint` | The linters for C, Go and TypeScript |
-| `make load-test` | With the stack running: measure it for 10 minutes and check that nothing was lost |
+| `make down` | Stop everything and keep the data |
+| `make reset` | Stop everything and delete the data; the next start loads the history again |
+| `make test` | Run all automated tests in Docker |
+| `make lint` | Run the linters for C, Go and TypeScript |
+| `make load-test` | With the app running: measure it for 10 minutes, then check that nothing was lost |
 
 ### Automated tests
 
-`make test` runs all 150 tests in Docker; the stack doesn't need to be running. The Go suite starts its own temporary PostgreSQL, so the database tests run against a real database.
+`make test` runs 150 tests in Docker. The app doesn't need to be running. The Go tests start their own temporary PostgreSQL, so database code is tested against a real database.
 
 | Part | Tests | What they check |
 | --- | ---: | --- |
-| Kernel-module emulator (C) | 7 | Event counters, the output of each mode, message truncation, dropping events when the socket is full |
-| Agent: kernel bridge (Go) | 5 | Decoding frames produced by the C code, severity mapping, socket reconnect, dropping when a buffer is full |
-| Agent: queues | 8 | DEBUG dropped first, no ERROR or CRITICAL lost in an outage, bounded telemetry buffer, concurrent producers |
-| Agent: shipper | 5 | Retries resend the same bytes, bounded random backoff, `Retry-After`, rejected batches not retried |
-| Agent: core | 16 | Turning kernel events into logs, reporting counter gaps and drops, newest telemetry first, running each command once |
-| Simulator | 10 | Each scenario behaves as described, outages and lost replies, a simulated drone whose batches the server accepts |
-| Server: ingest | 18 | Validation, `503` when every slot is busy, duplicates stored once, late frames change nothing, alert lifecycle, offline detection (against PostgreSQL) |
-| Server: state and alerts | 6 | The pure decision logic, as tables of cases |
-| Server: liveness | 2 | No drone wrongly marked offline after a database outage or under overload |
-| Server: commands | 5 | Allowed status changes, input validation, waking the right long-poll |
-| Server: REST API | 8 | Command lifecycle, idempotency key, long-polling, timeouts, read endpoints (against PostgreSQL) |
-| Server: WebSocket hub | 7 | Publishing never blocks, filters, a stalled browser doesn't slow the others, origin check |
-| Server: seed data | 1 | The history loads as described (against PostgreSQL) |
-| Web app | 52 | Live stores and versions, log ring buffer, filters, visible rows, chart series, Acknowledge button, command panel |
+| Kernel module (C) | 7 | Event counters, each simulated mode, long messages, dropping events when the socket is full |
+| Agent (Go) | 34 | Reading the C struct, turning events into logs, dropping DEBUG first, keeping ERRORs, retrying the same batch, running each command once |
+| Simulator (Go) | 10 | Each scenario, network faults, a simulated drone whose data the server accepts |
+| Server (Go) | 47 | Duplicates stored once, late data ignored, "busy" replies under load, alert and command lifecycles, offline detection, WebSocket filters, a slow browser not slowing others |
+| Web app | 52 | Live data stores, log buffer and filters, drawing only visible rows, charts, Acknowledge button, command panel |
 
-Many Go tests are tables of cases, so the number of checks is higher than the number of tests.
+Many Go tests check a whole table of cases, so there are more checks than tests.
 
 ## Architecture decisions
 
@@ -122,142 +89,140 @@ Many Go tests are tables of cases, so the number of checks is higher than the nu
 
 | Link | Choice | Why |
 | --- | --- | --- |
-| Kernel module → agent | A Unix socket carrying the raw C struct | The spec allows "a ring buffer or mock socket". The socket keeps the C code small. Each message is exactly one 128-byte `struct kevent`, so no parsing is needed |
-| Agent → server | HTTP `POST /v1/ingest`, gzip-compressed JSON batches | Simple, stateless and easy to inspect with curl. gRPC or MQTT would pay off at a much larger scale |
-| Server → agent (commands) | HTTP long-polling: the agent asks "any commands?" and the server holds the request open for up to 25 s | The drone opens every connection, which works behind NAT and needs no open port on the drone |
-| Server → browser | One WebSocket per tab | The spec asks for WebSockets. The server sends filtered updates in one message every 150 ms, so the page redraws at most about 7 times a second |
-| Browser → everything | One address (Caddy gateway on port 3000) | `/api` and `/ws` go to the server, the rest to the web app. No CORS, no server URL baked into the web build |
+| Kernel module → agent | A Unix socket; each message is one 128-byte C struct | The spec allows "a ring buffer or mock socket". A socket keeps the C code small, and a fixed-size message needs no parsing |
+| Agent → server | HTTP `POST /v1/ingest` with compressed JSON batches | Plain HTTP is simple and easy to test by hand. gRPC would only pay off with far more drones |
+| Server → agent (commands) | The agent asks "any commands?", and the server keeps the question open for up to 25 s, answering as soon as a command arrives | The drone always starts the connection, so it never has to accept connections from outside |
+| Server → browser | One WebSocket per browser tab | The spec asks for WebSockets. The server groups updates and sends them every 150 ms, so the page redraws at most about 7 times a second |
+| Browser → app | One address: a Caddy gateway on port 3000 | `/api` and `/ws` go to the server, everything else to the web app. The browser talks to one origin, so no CORS setup is needed |
 
 ### Database
 
-One PostgreSQL database. Its constraints do much of the correctness work:
+One PostgreSQL database. Its rules do most of the work of keeping data correct:
 
-- **Every record has a natural key**, `(drone_id, boot_id, seq)`: the drone, the agent run (a new ID each time the agent starts), and a counter within that run. It is the primary key of the `telemetry` and `logs` tables, and inserts use `ON CONFLICT DO NOTHING`, so a record sent twice is stored once.
-- **`drone_state`** holds one row per drone: online or offline, the latest telemetry, and a `version` number that goes up on every change. The dashboard reads this table, not the history.
-- **`alerts`** holds one row per incident. A unique index allows at most one open alert per drone and alert type.
-- **`commands`** holds each command with its status and deadline. The UI sends a unique `Idempotency-Key` with each command, and the column is unique, so if a request is retried (say, after a lost reply) the server returns the first command instead of creating a second.
-- **Every status change is a conditional update**, such as `UPDATE … SET status = 'DELIVERED' WHERE status = 'PENDING'`. If two things race, the database lets exactly one win.
+- **Every record has a unique key: `(drone_id, boot_id, seq)`.** That is the drone, the agent run (a new ID each time the agent starts) and a counter within that run. Inserts skip a record whose key already exists (`ON CONFLICT DO NOTHING`), so a record sent twice is stored once.
+- **`drone_state`** has one row per drone: online or offline, latest telemetry, and a `version` number that goes up on every change. The dashboard reads this table, not the full history.
+- **`alerts`** has one row per incident. A unique index allows only one open alert per drone and alert type.
+- **`commands`** stores each command with its status and deadline. Each request from the UI carries a unique key, so if the request is sent again, the server returns the first command instead of creating a second.
+- **Every status change only happens from the expected status,** for example `UPDATE … SET status = 'DELIVERED' WHERE status = 'PENDING'`. If two changes happen at once, exactly one wins.
 
 ### Concurrency
 
-- **One database transaction per batch.** It starts by locking the drone's `drone_state` row, so two batches from the same drone are applied one after the other. Batches from different drones run in parallel.
-- **A limit on parallel work.** At most 16 batches are stored at once. When all 16 slots are busy, the server answers `503` with `Retry-After` right away instead of queueing, and the agent sends the same batch again later.
-- **Nothing blocks on a slow consumer.** After storing a batch, the server hands the updates to the WebSocket hub without waiting. Each browser has its own bounded queue; a slow browser loses its own updates (and is told to reload them), and nobody else waits for it.
-- **Every queue has a fixed size and a rule for when it is full.**
+- **One transaction per batch.** It first locks the drone's row in `drone_state`, so two batches from the same drone are saved one after the other. Batches from different drones are saved in parallel.
+- **At most 16 batches are saved at once.** When all 16 slots are busy, the server answers `503` ("busy, try again") right away instead of making requests wait in line. The agent then resends the same batch.
+- **No one waits for a slow browser.** Each browser has its own fixed-size queue. If a browser falls behind, only its updates are dropped and it is told to reload its data.
+- **Every queue has a fixed size and a rule for what happens when it is full** (see [Backpressure](#backpressure-when-a-buffer-is-full)).
 
-### Component separation and state
+### Code structure and state
 
-- **One shared contract.** The agent, simulator and server are one Go module and share their message types (`go/internal/contracts`); the web app mirrors them in `web/lib/contracts.ts`.
-- **Decisions are pure functions, I/O stays at the edges.** Which frame may change a drone's state (`state.Apply`) and how frames open or resolve alerts (`alerts.Evaluate`) are plain functions with no database or clock, tested with tables of cases. The store runs them inside the transaction.
-- **Each server part has one job:** `ingest` (accept batches), `store` (all SQL), `liveness` (offline detection), `alerts`, `commands`, `hub` (WebSocket), `api` (REST).
-- **Where state lives:**
-  - **PostgreSQL** is the source of truth for everything.
-  - **The agent** holds only what hasn't been sent yet (bounded queues).
-  - **The browser** loads a snapshot over REST, then applies live WebSocket updates to three small stores (drones, alerts, commands) read with React's `useSyncExternalStore`. Each update has a `version`, and a store only accepts a newer one. After a reconnect the browser reloads its snapshots. Log lines live in a ring buffer outside React, and the log view redraws at most every 150 ms. Filters are plain component state.
+- **Shared message types.** The agent, simulator and server are one Go module and share their message types (`go/internal/contracts`). The web app has matching TypeScript types (`web/lib/contracts.ts`).
+- **Decisions are kept apart from the database.** Two plain functions make the key decisions: whether a frame may update a drone's state (`state.Apply`), and whether it opens or resolves an alert (`alerts.Evaluate`). They don't touch the database or the clock, so they are easy to test.
+- **Each server package has one job:** `ingest`, `store` (all SQL), `liveness` (offline detection), `alerts`, `commands`, `hub` (WebSocket) and `api` (REST).
+- **Where data lives:**
+  - **PostgreSQL** is the single source of truth.
+  - **The agent** only holds data that hasn't been sent yet.
+  - **The browser** loads a snapshot over REST, then applies live updates. It keeps drones, alerts and commands in small stores outside React (read with `useSyncExternalStore`). A store accepts an update only if its `version` is newer, so a slow REST reply can't overwrite newer live data. After a reconnect, the browser reloads its snapshots. Log lines are kept in a ring buffer, and the log view redraws at most every 150 ms.
 
 ## Resilience strategy
 
 ### Telemetry edge cases
 
-| Situation | What happens |
+| Case | What happens |
 | --- | --- |
-| **Duplicate** (a retry after a lost reply) | The agent resends exactly the same batch. The natural key makes the second copy a no-op: no extra rows, no extra alert, no extra update on screen |
-| **Out of order** (a delayed batch arrives late) | A frame only updates the drone's current state if it is newer: a higher counter in the same run, or a later timestamp across runs. An older frame is stored as history and changes nothing |
-| **Stale** (backfill after an outage) | The agent sends its newest frame first, so the dashboard shows the present at once, then the older frames as history. Old frames never open or close alerts |
-| **Bad input** | Body size limits (also after decompression), validation, timestamps too far in the future rejected. `400` tells the agent not to resend |
-
-In the browser, every update carries the `version` number, and the UI keeps the highest it has seen. A slow REST response can't overwrite newer live data.
+| **Duplicate** (the agent retries after a lost reply) | The agent resends exactly the same batch. The unique key makes the second copy do nothing: no new rows, no new alert, no change on screen |
+| **Out of order** (an old batch arrives late) | A frame updates the drone's current state only if it is newer: a higher counter in the same run, or a later time across runs. Older frames are saved as history only |
+| **Backlog after an outage** | The agent sends its newest frame first, so the dashboard shows the present at once, then the older frames as history. Old frames never open or close alerts |
+| **Bad input** | Size limits (before and after decompression), field checks, and times too far in the future are rejected with `400`, which tells the agent not to resend |
 
 ### Offline detection and recovery
 
-- A drone is **offline** when the server hasn't stored anything from it for 15 s (`OFFLINE_AFTER`), or 3 times its reporting interval if that is longer. A check runs every second, using the server's clock, not the drone's.
-- **The server only judges drones while it can see them.** After the server starts, after the database was unreachable, or after a period when most batches were turned away with `503`, every drone gets a fresh 15 s before it can be marked offline. Without this, a short problem on the server's side would mark the whole fleet offline for no reason.
-- **While the server is unreachable,** the agent keeps the last 300 telemetry frames and its log queues, and retries with a growing random delay (0.5 s up to 10 s). The randomness stops 1,000 drones from retrying at the same moment.
-- **When the drone comes back,** its next stored batch marks it online again, and it sends the newest data first, then the backlog.
-- **When the agent restarts,** it gets a new run ID, so its counters can't clash with the previous run.
+- **A drone is offline** when the server hasn't saved anything from it for 15 s (or 3 times its reporting interval, if that is longer). The check runs every second and uses the server's clock, not the drone's.
+- **The server doesn't blame drones for its own problems.** After the server starts, after the database was down, or while most batches are being answered `503`, every drone gets a fresh 15 s before it can be marked offline. Otherwise a short server-side problem would mark the whole fleet offline.
+- **While the server can't be reached,** the agent keeps its last 300 telemetry frames and its log queues. It retries after a random wait that grows from 0.5 s up to 10 s. The randomness keeps 1,000 drones from retrying at the same moment.
+- **When the drone is back,** its next saved batch marks it online. It sends the newest data first, then the backlog.
+- **When the agent restarts,** it gets a new run ID, so its counters never clash with the previous run.
 
 ### Command timeouts
 
-A command moves through **Pending → Delivered → Completed or Failed**, or ends **Timed Out**.
+A command goes **Pending → Delivered → Completed or Failed**, or ends **Timed Out**.
 
-- Clicking a button creates the command and returns at once (Pending). The command panel then follows its status live.
-- The command stays Pending until the drone confirms it got it, so a lost delivery is simply retried. The drone remembers recent command IDs, so it never runs a command twice.
-- If a command isn't delivered within 30 s, or the drone doesn't report a result within 30 s after delivery, a background check marks it Timed Out. A command to an offline drone times out this way.
-- The drone can refuse a command (for example, Return to Base while it is already charging at base), which shows as Failed with its reason.
+- Clicking a button creates the command and returns at once as Pending. The command panel then shows status changes live.
+- A command stays Pending until the drone confirms it received it, so a lost delivery is simply sent again. The drone remembers recent command IDs and never runs a command twice.
+- A command that isn't delivered within 30 s, or has no result 30 s after delivery, is marked Timed Out. This is how a command to an offline drone ends.
+- A drone can refuse a command (for example, Return to Base while it is already charging at base). It then shows as Failed, with the reason.
 
-### Backpressure: what happens when a stage is full
+### Backpressure: when a buffer is full
 
-| Stage | Size | When full |
+| Where | Size | When full |
 | --- | --- | --- |
 | Kernel socket | The socket buffer | The kernel module drops the event; the agent sees a gap in the event counter and reports it |
-| Agent log queue | 512 important (ERROR, CRITICAL) + 256 other | DEBUG is dropped first (once the queue is half full), then INFO and WARN. ERROR and CRITICAL are kept; only in a long outage is the oldest one dropped, and that loss is reported |
+| Agent log queue | 512 for ERROR and CRITICAL, 256 for the rest | DEBUG is dropped first (once the queue is half full), then INFO and WARN. ERROR and CRITICAL are kept; only in a long outage is the oldest one dropped, and that loss is reported |
 | Agent telemetry | 300 frames | The oldest frame is dropped |
 | Server | 16 batches at once | `503`; the agent retries |
 | WebSocket | 1,024 updates per browser | Updates are dropped and the browser reloads its data |
-| Log view | 5,000 lines | The oldest lines are dropped; only visible rows are drawn |
+| Log view | 5,000 lines | The oldest lines are dropped; only visible lines are drawn |
 
 ## Containers
 
-`docker compose up --build` starts everything:
+`docker compose up --build` starts every service in its own container:
 
 | Service | What it is | Starts after |
 | --- | --- | --- |
 | `postgres` | PostgreSQL 18 | — |
-| `init` | Runs once: creates the tables and loads the history, then exits | `postgres` is healthy |
-| `server` | The Go server | `init` finished; healthy once it can reach the database |
+| `init` | Creates the tables and loads the history, then exits | `postgres` is healthy |
+| `server` | The Go server | `init` has finished |
 | `kmod` | The C kernel-module emulator | — |
 | `dronesim` | 1,000 Go agents | `server` and `kmod` are healthy |
 | `web` | The Next.js app | — |
-| `gateway` | Caddy, the only port exposed (3000) | `server` is healthy |
+| `gateway` | Caddy, the only service with a port open to the host (3000) | `server` is healthy and `web` has started |
 
-Images run as a non-root user, and every version is pinned. Restarting keeps the data; `make reset` starts fresh.
+The images built here (`server`, `dronesim`, `kmod`, `web`) run as a non-root user, and every image version is pinned. Data survives a restart; `make reset` starts fresh.
 
 ## Trade-offs
 
-### How the spec was read
+### How I read the spec
 
 - **"Total active"** means drones that are online.
-- **Alert recovery** uses a second, safer threshold: a motor alert opens above 80 °C and resolves at 75 °C or below. A reading that hovers around 80 °C can't open and close the alert over and over. While an alert is open, new breaches update it (count, peak) instead of creating new alerts.
-- **Drone status:** Offline if not connected, else Warning if it has an open alert, else Nominal.
-- **The log filter "Critical"** shows ERROR and CRITICAL.
-- **Commands** have five states: the spec's Pending, Delivered, Failed and Timed Out, plus Completed.
-- **Simulator scenarios** are set by an environment variable (`SIM_MIX`), with four fixed demo drones. The anomalous scenario overheats the motor; the low-battery and weak-signal rules exist and are tested, but no scenario triggers them.
+- **Alerts open and close at different limits.** For example, a motor alert opens above 80 °C and resolves at 75 °C or below. A reading that hovers around 80 °C can't open and close the alert again and again.
+- **Drone status:** Offline if the server hasn't heard from it within the offline window, otherwise Warning if it has an open alert, otherwise Nominal.
+- **The "Critical" log filter** shows ERROR and CRITICAL.
+- **Commands have five states:** the spec's Pending, Delivered, Failed and Timed Out, plus Completed.
+- **Simulator scenarios** are set with `SIM_MIX`. The anomalous scenario triggers motor alerts. The low-battery and weak-signal rules exist and are tested, but no simulated drone triggers them.
 
-### Prioritized
+### What I prioritized
 
-What the spec grades: no duplicates, correct ordering, defined behaviour whenever something is full, non-blocking concurrency, alert and command lifecycles enforced by the database, offline detection that survives outages, and a dashboard that stays fast with 1,000 drones. All of it is tested: unit tests for the decision logic, integration tests against a real PostgreSQL, a C-to-Go test of the binary format, and the load test.
+What the spec stresses: no duplicates, correct ordering, clear behaviour whenever a buffer is full, no blocking between parts, alert and command lifecycles enforced by the database, offline detection that survives outages, and a dashboard that stays fast with 1,000 drones. Each of these is covered by unit tests, database tests, a test that Go reads the C struct correctly, or the load test.
 
-### Left out
+### What I left out
 
-- The kernel module is **emulated** in user space (same binary struct, over a socket).
+- The kernel module is **emulated** as a normal program (same binary struct, over a socket).
 - **No login** for operators and **no authentication** for drones.
-- **One server instance**; the WebSocket hub and the command wake-up live in its memory.
-- **JSON**, not protobuf; **PostgreSQL** for logs, not a log store; **no data retention** job.
-- **Drone buffers live in memory**: what's queued is lost if the agent process exits.
-- **No metrics endpoint**: the load test measures from outside.
-- **No end-to-end test suite and no CI.** Next steps: a test suite against the running stack, a Playwright test of both pages, and GitHub Actions running `make test`.
-- **The UI targets desktop screens**; no mobile layout.
+- **One server instance.** The WebSocket hub and the command wake-up live in its memory.
+- **JSON** instead of a binary format, **PostgreSQL** for logs instead of a dedicated log store, and **no job to delete old data**.
+- **Agent buffers live in memory,** so queued data is lost if the agent process exits.
+- **No metrics endpoint;** the load test measures from outside.
+- **No end-to-end tests and no CI.** Next steps: tests against the running app, browser tests of both pages, and CI running `make test`.
+- **Desktop screens only;** no mobile layout.
 
 ### Known limits
 
-- At 1,000 drones PostgreSQL uses about one CPU core. When it slows down (for example during a checkpoint, when it flushes changes to disk), batches get `503` and are retried. Nothing is lost, but the dashboard can lag behind for as long as the slowdown lasts.
-- In a long database outage, the burst drone can fill its ERROR queue and drop some ERRORs. They are counted and reported.
+- At 1,000 drones, PostgreSQL uses about one CPU core. When it slows down (for example while flushing changes to disk), batches get `503` and are retried. Nothing is lost, but the dashboard can lag while the slowdown lasts.
+- In a long database outage, the burst drone can fill its ERROR queue and drop some ERRORs. These losses are counted and reported.
 
 ### Scaling past 10,000 drones
 
-At 10,000 drones the server receives about 5,000 batches a second. What would break first, and the fix:
+At 10,000 drones the server would receive about 5,000 batches a second. What would break first, and the fix:
 
-1. **PostgreSQL.** Cheaper writes first (bulk `COPY` instead of one insert per record), then tables split by time so old data can be dropped cheaply, then dedicated stores for time series (TimescaleDB) and logs (ClickHouse or Loki).
-2. **The server.** It can run as several copies behind a load balancer, because ordering and duplicate checks already live in the database. The WebSocket hub and the command wake-up would move to a shared message bus (PostgreSQL `LISTEN/NOTIFY`, then NATS or Redis).
-3. **The UI.** Subscribe only to the drones on screen, and let the server do search and paging.
+1. **PostgreSQL.** First, write each batch to the database in one step instead of one record at a time. Next, split the history tables by day, so old data can be deleted a whole day at a time. Later, move telemetry and logs to a database built for large amounts of time-ordered data, and keep PostgreSQL for drones, alerts and commands.
+2. **The server.** Run several copies behind a load balancer. Saving data already works this way, because duplicate and ordering checks happen in the database. Two parts live in one server's memory today: the WebSocket hub and the wake-up for drones waiting for commands. They would change so that each copy tells the others about every change, and each copy then updates its own browsers and wakes its own waiting drones.
+3. **The UI.** Each browser asks only for the drones it is showing, and the server does search and paging, so no browser holds the whole fleet.
 
-Further out, a partitioned log such as Kafka would sit in front of the database, and MQTT or gRPC streams would replace per-batch HTTP requests.
+Further out: a durable queue in front of the database would accept batches right away and save them as fast as the database can, so a slow database delays saving instead of turning drones away. Each drone would also keep one connection open instead of making a new HTTP request for every batch.
 
 ## Results
 
 ### Load test
 
-`make load-test` on a fresh stack: 1,000 drones for 10 minutes, on one laptop (WSL2 with Docker Desktop).
+`make load-test` on a fresh start: 1,000 drones for 10 minutes, on one laptop (WSL2 with Docker Desktop). 100 % means one CPU core.
 
 | Service | CPU average | CPU peak | Memory peak |
 | --- | ---: | ---: | ---: |
@@ -268,21 +233,19 @@ Further out, a partitioned log such as Kafka would sit in front of the database,
 | gateway | 0.2 % | 0.8 % | 22 MiB |
 | web | 0 % | 0 % | 49 MiB |
 
-100 % means one CPU core.
-
 | Measure | Result |
 | --- | ---: |
-| Drones online at the end | 997 of 1,020 (the 20 history-only drones, plus flaky drones in an outage) |
-| Telemetry rows stored per second | 465 |
-| Log rows stored per second | 478 |
+| Drones online at the end | 997 of 1,020 (the 20 history-only drones, plus flaky drones in a planned outage) |
+| Telemetry rows saved per second | 465 |
+| Log rows saved per second | 478 |
 | Batches answered `503` and retried | 1,902 (about 3 a second, out of about 500) |
 | Live updates dropped for slow browsers | 0 |
-| Drones wrongly marked offline | 0 (the only offline transitions were the flaky drones' planned outages) |
+| Drones wrongly marked offline | 0 |
 
-The script then checks the stored data:
+The script then checks the saved data:
 
-- **Nothing lost:** for each of the 999 agent runs, the telemetry and log counters have no gaps. (The burst drone is left out, because it drops DEBUG on purpose.) **Pass.**
-- **Every ERROR kept:** the burst drone dropped 1,108,271 DEBUG lines and stored all 12,152 of its ERROR and CRITICAL lines. **Pass.**
+- **Nothing lost:** in each of the 999 agent runs, the telemetry and log counters have no gaps. The burst drone is left out, because it drops DEBUG on purpose. **Pass.**
+- **Every ERROR kept:** the burst drone dropped 1,108,271 DEBUG lines and saved all 12,152 of its ERROR and CRITICAL lines. **Pass.**
 
 ### Chaos drills
 
@@ -290,6 +253,6 @@ Run by hand with 1,000 drones:
 
 | Drill | Result |
 | --- | --- |
-| Stop the server for 60 s | No crash. The dashboard showed Reconnecting, then Live. Agents retried; no drone was wrongly marked offline; no telemetry lost |
-| Stop PostgreSQL for 30 s | No crash. The live connection stayed up. Ingest and the REST API answered `503` within a few seconds; no drone was wrongly marked offline; no telemetry lost. The burst drone dropped 216 ERROR logs once its queue was full, all reported |
-| Freeze PostgreSQL for 40 s (`docker compose pause postgres`) | About 12,000 batches got `503` and were retried. No drone was wrongly marked offline |
+| Stop the server for 60 s | No crash. The dashboard showed Reconnecting, then Live. Agents retried. No drone wrongly marked offline, no telemetry lost |
+| Stop PostgreSQL for 30 s | No crash. The live connection stayed up, and the server answered `503` within a few seconds. No drone wrongly marked offline, no telemetry lost. The burst drone dropped 216 ERROR logs once its queue was full, all reported |
+| Freeze PostgreSQL for 40 s (`docker compose pause postgres`) | About 12,000 batches got `503` and were retried. No drone wrongly marked offline |
