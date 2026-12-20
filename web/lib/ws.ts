@@ -1,5 +1,6 @@
 // The one live connection to /ws, shared by the whole app. It subscribes to the
-// fleet topic, and to logs while a log view wants them; reconnects with backoff and jitter;
+// fleet topic (narrowed to one drone while the Inspector is open), and to logs while a log
+// view wants them; reconnects with backoff and jitter;
 // subscribes again after every reconnect; and hands each frame to the stores in one go.
 //
 // Events missed while disconnected, or dropped by the server for a slow client (lagged), are
@@ -30,6 +31,7 @@ let status: LiveStatus = "connecting";
 let attempt = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let logSub: { filter: LogFilter; onLines: (lines: LogRecord[]) => void } | null = null;
+let fleetDrone: string | null = null; // the drone the fleet topic is narrowed to; null for the whole fleet
 
 const statusListeners = new Set<() => void>();
 const resyncListeners = new Set<(topic: Topic) => void>();
@@ -47,13 +49,17 @@ function send(m: ClientMessage) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(m));
 }
 
+function fleetSubscription(): ClientMessage {
+  return fleetDrone === null ? { op: "subscribe", topic: "fleet" } : { op: "subscribe", topic: "fleet", drone: fleetDrone };
+}
+
 function connect() {
   const scheme = window.location.protocol === "https:" ? "wss" : "ws";
   const ws = new WebSocket(`${scheme}://${window.location.host}/ws`);
   socket = ws;
   ws.onopen = () => {
     attempt = 0;
-    send({ op: "subscribe", topic: "fleet" });
+    send(fleetSubscription());
     if (logSub) send({ op: "subscribe", topic: "logs", filter: logSub.filter });
     setStatus("live");
     resync("fleet");
@@ -142,6 +148,22 @@ export function useFleetSnapshot(load: (signal: AbortSignal) => Promise<unknown>
       ctrl.abort();
     };
   }, [load]);
+}
+
+/**
+ * Narrows the fleet topic to one drone, for a view that shows only that drone (the Inspector),
+ * so the server stops sending the rest of the fleet. The returned function widens it again and
+ * resyncs the fleet: the stores missed the other drones' events in the meantime.
+ */
+export function narrowFleet(droneId: string): () => void {
+  fleetDrone = droneId;
+  send(fleetSubscription());
+  return () => {
+    if (fleetDrone !== droneId) return;
+    fleetDrone = null;
+    send(fleetSubscription());
+    resync("fleet");
+  };
 }
 
 /** Subscribes to log lines with filter. One log view at a time; the returned function unsubscribes. */

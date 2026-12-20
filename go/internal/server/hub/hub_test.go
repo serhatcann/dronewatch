@@ -235,6 +235,10 @@ func TestClientMessageValidation(t *testing.T) {
 		{`{"op":"subscribe","topic":"logs","filter":{"min_level":"LOUD"}}`, false},
 		{`{"op":"subscribe","topic":"logs","filter":{"source":"radio"}}`, false},
 		{`{"op":"subscribe","topic":"logs","filter":{"drone":"` + strings.Repeat("x", 65) + `"}}`, false},
+		{`{"op":"subscribe","topic":"fleet","drone":"drn-0042"}`, true},
+		{`{"op":"subscribe","topic":"fleet","drone":"drn 0042"}`, false},
+		{`{"op":"subscribe","topic":"fleet","drone":"` + strings.Repeat("x", 65) + `"}`, false},
+		{`{"op":"subscribe","topic":"logs","drone":"drn-0042"}`, false}, // logs narrow with filter.drone
 	}
 	for _, tt := range tests {
 		var m contracts.ClientMessage
@@ -244,6 +248,86 @@ func TestClientMessageValidation(t *testing.T) {
 		if got := valid(m); got != tt.want {
 			t.Errorf("valid(%s) = %v; want %v", tt.msg, got, tt.want)
 		}
+	}
+}
+
+// The fleet topic narrowed to one drone: only that drone's states, alerts and commands, by
+// exact ID; subscribing again without a drone widens it to the whole fleet.
+func TestFleetDroneFilter(t *testing.T) {
+	mine := []contracts.Event{
+		droneState("drn-0042"),
+		{Type: contracts.EventAlert, Data: contracts.Alert{DroneID: "drn-0042"}},
+		{Type: contracts.EventCommand, Data: contracts.Command{DroneID: "drn-0042"}},
+	}
+	others := []contracts.Event{
+		droneState("drn-0043"),
+		droneState("DRN-0042"), // exact, unlike the log filter
+		{Type: contracts.EventAlert, Data: contracts.Alert{DroneID: "drn-00421"}},
+		{Type: contracts.EventCommand, Data: contracts.Command{DroneID: "drn-004"}},
+	}
+	wantAll := func(step string, evs []contracts.Event, c *client, want bool) {
+		t.Helper()
+		for _, ev := range evs {
+			if got := c.wants(ev); got != want {
+				t.Errorf("%s: wants(%s %+v) = %v; want %v", step, ev.Type, ev.Data, got, want)
+			}
+		}
+	}
+	c := &client{}
+	c.apply(contracts.ClientMessage{Op: "subscribe", Topic: contracts.TopicFleet, Drone: "drn-0042"})
+	wantAll("narrowed", mine, c, true)
+	wantAll("narrowed", others, c, false)
+
+	c.apply(contracts.ClientMessage{Op: "subscribe", Topic: contracts.TopicFleet})
+	wantAll("widened", others, c, true)
+
+	c.apply(contracts.ClientMessage{Op: "subscribe", Topic: contracts.TopicFleet, Drone: "drn-0042"})
+	c.apply(contracts.ClientMessage{Op: "unsubscribe", Topic: contracts.TopicFleet})
+	wantAll("unsubscribed", mine, c, false)
+}
+
+// Over a real WebSocket, a client narrowed to one drone gets none of the others' events.
+func TestNarrowedFleetClientGetsOneDrone(t *testing.T) {
+	h, url, _ := running(t)
+	conn := dial(t, url, `{"op":"subscribe","topic":"fleet","drone":"drn-0042"}`)
+	awaitFirstFrame(t, h, conn, droneState("drn-0042"))
+	l := listen(t, conn)
+
+	h.Publish([]contracts.Event{
+		droneState("drn-0001"),
+		{Type: contracts.EventAlert, Data: contracts.Alert{ID: "other", DroneID: "drn-0001"}},
+		{Type: contracts.EventAlert, Data: contracts.Alert{ID: "end", DroneID: "drn-0042"}},
+	})
+	for _, e := range l.await(t, "the end alert", func(e event) bool { return e.Data.ID == "end" }) {
+		if e.Data.ID == "drn-0001" || e.Data.ID == "other" {
+			t.Errorf("the client narrowed to drn-0042 got %s %q", e.Type, e.Data.ID)
+		}
+	}
+}
+
+// A browser that offers permessage-deflate gets compressed frames, and they decode intact.
+func TestFramesAreCompressed(t *testing.T) {
+	h, url, _ := running(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{CompressionMode: websocket.CompressionNoContextTakeover})
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	if ext := resp.Header.Get("Sec-WebSocket-Extensions"); !strings.Contains(ext, "permessage-deflate") {
+		t.Fatalf("Sec-WebSocket-Extensions = %q; want permessage-deflate", ext)
+	}
+	conn.SetReadLimit(4 << 20)
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"op":"subscribe","topic":"fleet"}`)); err != nil {
+		t.Fatal(err)
+	}
+	id := strings.Repeat("x", 600) // above the 512-byte threshold, so the frame is compressed
+	if events := awaitFirstFrame(t, h, conn, droneState(id)); len(events) == 0 || events[0].Data.ID != id {
+		t.Errorf("compressed frame decoded to %+v; want drone_state %s…", events, id[:8])
 	}
 }
 

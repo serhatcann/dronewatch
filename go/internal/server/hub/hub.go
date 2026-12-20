@@ -5,7 +5,7 @@
 //   - Publish puts an event slice on a bounded inbound channel and never blocks. When the channel
 //     is full, the events are dropped and counted.
 //   - Run, one goroutine, owns the clients and their subscriptions. It matches each event against
-//     every client's topics and log filter, and offers it to the client's bounded outbox without
+//     every client's topics, fleet drone and log filter, and offers it to the client's bounded outbox without
 //     blocking. A full outbox drops the event and counts it, and the client is told with a
 //     lagged event so it can refetch its snapshots.
 //   - Per client, the ServeWS goroutine reads subscribe and unsubscribe messages, and a writer
@@ -55,8 +55,9 @@ type client struct {
 	dropped [len(topics)]atomic.Uint64
 
 	// Owned by Run.
-	fleet bool
-	logs  *contracts.LogFilter // nil when not subscribed to logs
+	fleet      bool
+	fleetDrone string               // when set, only this drone's fleet events
+	logs       *contracts.LogFilter // nil when not subscribed to logs
 }
 
 // subscription is a client's subscribe or unsubscribe message, on its way to Run.
@@ -129,7 +130,10 @@ func (h *Hub) Run(ctx context.Context) {
 func (c *client) apply(m contracts.ClientMessage) {
 	on := m.Op == "subscribe"
 	if m.Topic == contracts.TopicFleet {
-		c.fleet = on
+		c.fleet, c.fleetDrone = on, ""
+		if on {
+			c.fleetDrone = m.Drone
+		}
 		return
 	}
 	c.logs = nil
@@ -142,10 +146,23 @@ func (c *client) apply(m contracts.ClientMessage) {
 
 func (c *client) wants(ev contracts.Event) bool {
 	if contracts.TopicOf(ev.Type) == contracts.TopicFleet {
-		return c.fleet
+		return c.fleet && (c.fleetDrone == "" || droneOf(ev) == c.fleetDrone)
 	}
 	l, ok := ev.Data.(contracts.LogRecord)
 	return ok && c.logs != nil && matches(*c.logs, l)
+}
+
+// droneOf is the drone a fleet event is about.
+func droneOf(ev contracts.Event) string {
+	switch d := ev.Data.(type) {
+	case contracts.DroneView:
+		return d.ID
+	case contracts.Alert:
+		return d.DroneID
+	case contracts.Command:
+		return d.DroneID
+	}
+	return ""
 }
 
 // matches reports whether log line l passes filter f. f.Drone is lower case.
@@ -196,9 +213,13 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer h.clients.Add(-1)
 
-	// With no options, Accept rejects a browser request from another origin (Origin's host must
-	// be the request's Host), so another site can't open the feed with the user's browser.
-	conn, err := websocket.Accept(w, r, nil)
+	// Accept rejects a browser request from another origin (Origin's host must be the request's
+	// Host), so another site can't open the feed with the user's browser.
+	//
+	// Frames are repetitive JSON, so permessage-deflate makes them about 7 times smaller. Without
+	// context takeover each frame is compressed on its own by a pooled compressor; with it, every
+	// connection would hold its own (about 1.2 MB each).
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionNoContextTakeover})
 	if err != nil {
 		return
 	}
@@ -259,6 +280,7 @@ func (h *Hub) read(ctx context.Context, conn *websocket.Conn, c *client) {
 func valid(m contracts.ClientMessage) bool {
 	return (m.Op == "subscribe" || m.Op == "unsubscribe") &&
 		(m.Topic == contracts.TopicFleet || m.Topic == contracts.TopicLogs) &&
+		(m.Drone == "" || m.Topic == contracts.TopicFleet && contracts.ValidDroneID(m.Drone)) &&
 		m.Filter.Valid()
 }
 

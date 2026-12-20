@@ -126,8 +126,11 @@ export interface LogFilter {
   source?: Source;
 }
 
-/** A client → server WebSocket message. Subscribing to logs again replaces the filter. */
+/**
+ * A client → server WebSocket message. Subscribing to a topic again replaces its filter. drone
+ * narrows fleet to that one drone (exact ID); without it, the whole fleet.
+ */
 export type ClientMessage =
-  | { op: "subscribe"; topic: "fleet" }
+  | { op: "subscribe"; topic: "fleet"; drone?: string }
   | { op: "subscribe"; topic: "logs"; filter?: LogFilter }
   | { op: "unsubscribe"; topic: Topic };

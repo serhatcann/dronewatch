@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { CommandPanel } from "@/components/command-panel";
 import { DroneAlerts } from "@/components/drone-alerts";
@@ -11,16 +11,19 @@ import { ApiError, fetchDrone } from "@/lib/api";
 import type { DroneView } from "@/lib/contracts";
 import { num, opStatusLabel, when } from "@/lib/format";
 import { alerts, fleet, useEntity } from "@/lib/stores";
-import { useFleetSnapshot } from "@/lib/ws";
+import { narrowFleet, useFleetSnapshot } from "@/lib/ws";
 
 /**
  * One drone. Its details load once from GET /api/drones/{id} (again after a resync), then
  * follow the fleet store, which every drone_state event updates. Each panel loads its own
- * history the same way.
+ * history the same way. While it is open, the fleet topic is narrowed to this drone, so the
+ * server sends none of the others' events.
  */
 export function DroneInspector({ id }: { id: string }) {
   const drone = useEntity(fleet, id);
   const [missing, setMissing] = useState(false);
+
+  useEffect(() => narrowFleet(id), [id]);
 
   const load = useCallback(
     (signal: AbortSignal) =>

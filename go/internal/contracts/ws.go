@@ -28,7 +28,7 @@ const (
 type Topic string
 
 const (
-	TopicFleet Topic = "fleet" // drone_state, alert and command events: every client gets all of them
+	TopicFleet Topic = "fleet" // drone_state, alert and command events: the whole fleet, or one drone
 	TopicLogs  Topic = "logs"  // log events, filtered on the server by the client's LogFilter
 )
 
@@ -43,14 +43,16 @@ func TopicOf(t EventType) Topic {
 // ClientMessage is every client → server message:
 //
 //	{"op":"subscribe","topic":"fleet"}
+//	{"op":"subscribe","topic":"fleet","drone":"drn-0042"}
 //	{"op":"subscribe","topic":"logs","filter":{"drone":"drn-00","min_level":"WARN","source":"kernel"}}
 //	{"op":"unsubscribe","topic":"logs"}
 //
-// Subscribing to logs again replaces the filter.
+// Subscribing to a topic again replaces its filter.
 type ClientMessage struct {
 	Op     string    `json:"op"` // "subscribe" or "unsubscribe"
 	Topic  Topic     `json:"topic"`
-	Filter LogFilter `json:"filter"`
+	Drone  string    `json:"drone"`  // fleet only: this drone's events alone, by exact ID; empty for the whole fleet
+	Filter LogFilter `json:"filter"` // logs only
 }
 
 // LogFilter selects log lines, for the logs topic and for GET /api/logs. Each field is optional,
