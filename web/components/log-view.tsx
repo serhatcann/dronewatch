@@ -92,18 +92,43 @@ export function LogView() {
     if (el && following.current) el.scrollTop = el.scrollHeight;
   }, [count, version]);
 
+  // Scrolling up to read pauses the feed, so the rows hold still: once the buffer is full,
+  // every new line drops the oldest and would shift each row up under the reader. Back at the
+  // bottom, the feed resumes. A pause from the button stays until Resume.
+  const autoPaused = useRef(false);
+
   function onScroll() {
     const el = scrollRef.current;
     if (!el) return;
-    following.current = el.scrollHeight - el.scrollTop - el.clientHeight < ROW_HEIGHT;
-    setAtBottom(following.current);
+    const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < ROW_HEIGHT;
+    following.current = bottom;
+    setAtBottom(bottom);
+    if (!bottom && !feed.paused) {
+      autoPaused.current = true;
+      feed.pause();
+    } else if (bottom && autoPaused.current) {
+      autoPaused.current = false;
+      feed.resume();
+    }
   }
 
-  function jumpToLatest() {
+  /** Resume and Jump to latest: the lines held back join the view, which follows the tail again. */
+  function goLive() {
+    autoPaused.current = false;
+    if (feed.paused) feed.resume();
+    following.current = true; // the layout effect scrolls to the end once the new lines render
+    setAtBottom(true);
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-    following.current = true;
-    setAtBottom(true);
+  }
+
+  function togglePause() {
+    if (feed.paused) {
+      goLive();
+    } else {
+      autoPaused.current = false;
+      feed.pause();
+    }
   }
 
   return (
@@ -154,7 +179,7 @@ export function LogView() {
               +{feed.newWhilePaused} new
             </span>
           )}
-          <Button size="sm" variant="outline" onClick={() => (feed.paused ? feed.resume() : feed.pause())}>
+          <Button size="sm" variant="outline" onClick={togglePause}>
             {feed.paused ? "Resume" : "Pause"}
           </Button>
         </div>
@@ -187,7 +212,7 @@ export function LogView() {
             size="sm"
             variant="secondary"
             className="absolute right-4 bottom-3 shadow-md"
-            onClick={jumpToLatest}
+            onClick={goLive}
           >
             Jump to latest
           </Button>
