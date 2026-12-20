@@ -93,6 +93,29 @@ The rest of the fleet is 85 % nominal, 10 % anomalous and 5 % flaky.
 | `make lint` | The linters for C, Go and TypeScript |
 | `make load-test` | With the stack running: measure it for 10 minutes and check that nothing was lost |
 
+### Automated tests
+
+`make test` runs all 150 tests in Docker; the stack doesn't need to be running. The Go suite starts its own temporary PostgreSQL, so the database tests run against a real database.
+
+| Part | Tests | What they check |
+| --- | ---: | --- |
+| Kernel-module emulator (C) | 7 | Event counters, the output of each mode, message truncation, dropping events when the socket is full |
+| Agent: kernel bridge (Go) | 5 | Decoding frames produced by the C code, severity mapping, socket reconnect, dropping when a buffer is full |
+| Agent: queues | 8 | DEBUG dropped first, no ERROR or CRITICAL lost in an outage, bounded telemetry buffer, concurrent producers |
+| Agent: shipper | 5 | Retries resend the same bytes, bounded random backoff, `Retry-After`, rejected batches not retried |
+| Agent: core | 16 | Turning kernel events into logs, reporting counter gaps and drops, newest telemetry first, running each command once |
+| Simulator | 10 | Each scenario behaves as described, outages and lost replies, a simulated drone whose batches the server accepts |
+| Server: ingest | 18 | Validation, `503` when every slot is busy, duplicates stored once, late frames change nothing, alert lifecycle, offline detection (against PostgreSQL) |
+| Server: state and alerts | 6 | The pure decision logic, as tables of cases |
+| Server: liveness | 2 | No drone wrongly marked offline after a database outage or under overload |
+| Server: commands | 5 | Allowed status changes, input validation, waking the right long-poll |
+| Server: REST API | 8 | Command lifecycle, idempotency key, long-polling, timeouts, read endpoints (against PostgreSQL) |
+| Server: WebSocket hub | 7 | Publishing never blocks, filters, a stalled browser doesn't slow the others, origin check |
+| Server: seed data | 1 | The history loads as described (against PostgreSQL) |
+| Web app | 52 | Live stores and versions, log ring buffer, filters, visible rows, chart series, Acknowledge button, command panel |
+
+Many Go tests are tables of cases, so the number of checks is higher than the number of tests.
+
 ## Architecture decisions
 
 ### Communication
@@ -270,5 +293,3 @@ Run by hand with 1,000 drones:
 | Stop the server for 60 s | No crash. The dashboard showed Reconnecting, then Live. Agents retried; no drone was wrongly marked offline; no telemetry lost |
 | Stop PostgreSQL for 30 s | No crash. The live connection stayed up. Ingest and the REST API answered `503` within a few seconds; no drone was wrongly marked offline; no telemetry lost. The burst drone dropped 216 ERROR logs once its queue was full, all reported |
 | Freeze PostgreSQL for 40 s (`docker compose pause postgres`) | About 12,000 batches got `503` and were retried. No drone was wrongly marked offline |
-
-Each drill first exposed a bug that is now fixed and tested: the retry delay was capped at 30 s (longer than the 15 s offline window), a database outage looked like silence from every drone, and so did a period of heavy `503`s. An earlier load test hit that last one, when a 90-second PostgreSQL slowdown briefly marked about 1,100 healthy drones offline.
